@@ -239,6 +239,7 @@ python3 "$GITHUB_WORKSPACE/scripts/patch-luci-dashboard-temperature-zh.py" \
     "$PWD/feeds/luci/modules/luci-mod-dashboard/po/zh_Hans/dashboard.po"
 bash "$GITHUB_WORKSPACE/scripts/prepare-luci-app-pon-status.sh"
 bash "$GITHUB_WORKSPACE/scripts/prepare-luci-app-pppoe-relay.sh"
+bash "$GITHUB_WORKSPACE/scripts/prepare-odhcpd.sh"
 bash "$GITHUB_WORKSPACE/scripts/prepare-zerotier.sh"
 python3 "$GITHUB_WORKSPACE/scripts/patch-luci-base-zh.py" "$PWD/feeds/luci"
 
@@ -258,7 +259,7 @@ for pkg in \
     luci-app-smartdns smartdns luci-app-adguardhome adguardhome \
     luci-app-pppoe-relay luci-i18n-pppoe-relay-zh-cn \
     luci-theme-argon luci-app-pon luci-app-pon-status luci-i18n-pon-zh-cn \
-    bind-dig tcpdump ip-bridge mtd; do
+    bind-dig tcpdump ip-bridge mtd openssh-sftp-server; do
     grep -qx "Package: $pkg" tmp/.packageinfo || {
         echo "::error::Required package source is not indexed: $pkg"
         grep -n -A6 -B2 "$pkg" tmp/.packageinfo || true
