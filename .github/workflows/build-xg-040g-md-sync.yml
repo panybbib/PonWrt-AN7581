@@ -1,5 +1,4 @@
 name: Build XG-040G-MD-Sync
-run-name: Build XG-040G-MD-Sync @ ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
