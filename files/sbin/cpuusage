@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # 多核 CPU 使用率采集脚本（总 USR/SYS + 各核心占用）
+# Fallback keeps the same USR/SYS and CPU0-CPU3 percentage shape as normal samples.
 # 参考自 ztb666ai/Actions-OpenWrt-AN758X，并优化 BusyBox 下通过 ucode 实现真 200ms 采样
 
 PROC_STAT="${PROC_STAT:-/proc/stat}"
