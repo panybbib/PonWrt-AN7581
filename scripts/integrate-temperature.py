@@ -82,7 +82,7 @@ var callGetTempInfo = rpc.declare({
     if (source / PAGE).exists():
         page = (source / PAGE).read_text()
         old_version = "(L.isObject(boardinfo.release) ? boardinfo.release.description + ' / ' : '') + (luciversion || '')"
-        new_version = "((L.isObject(boardinfo.release) ? (boardinfo.release.description || '').replace(/\\\\bSNAPSHOT\\\\b/g, '').replace(/\\\\s+/g, ' ').trim() : '') || '') + (luciversion ? ' / ' + luciversion : '')"
+        new_version = "((L.isObject(boardinfo.release) ? (boardinfo.release.description || '').replace(/\\bSNAPSHOT\\b/g, '').replace(/\\s+/g, ' ').trim() : '') || '') + (luciversion ? ' / ' + luciversion : '')"
         if old_version in page:
             page = page.replace(old_version, new_version, 1)
             (source / PAGE).write_text(page)
