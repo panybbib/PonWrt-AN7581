@@ -94,8 +94,8 @@ if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/01-pon-drivers-epon-la
 fi
 
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch" ]; then
-    if ! grep -q "xgpon_rx_overrun_recovery" "./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c" 2>/dev/null; then
-        echo "--> Applying XG-PON O5 RX MBI FIFO overrun recovery patch to pon_drivers..."
+    if ! grep -q "static unsigned int rx_mbi_threshold = 10;" "./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c" 2>/dev/null; then
+        echo "--> Enabling upstream XG-PON RX MBI overrun recovery (10 events / 10 seconds)..."
         (cd feeds/pon_drivers && git apply --check "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch" && git apply "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch")
     fi
     ./scripts/feeds install -p pon_drivers -f
