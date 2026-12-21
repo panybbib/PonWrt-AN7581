@@ -137,10 +137,10 @@ jobs:
           make defconfig
           echo '=== Post-defconfig Kconfig diagnostics ==='
           grep -E '^(CONFIG_TARGET_.*DEVICE_.*=y|CONFIG_PACKAGE_kmod-(nft-offload|nf-flow)=)' .config || true
-          TARGET_COUNT=$(grep '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_' .config | grep -c '=y' || true)
+          TARGET_COUNT=$(grep '^CONFIG_TARGET_airoha_an7581_DEVICE_' .config | grep -c '=y' || true)
           echo "TARGET_COUNT=$TARGET_COUNT"
           if [ "$TARGET_COUNT" -ne 1 ]; then echo "::error::Expected one selected AN7581 target; found $TARGET_COUNT"; exit 1; fi
-          if grep -qx 'CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y' .config; then echo '[OK] XG-040G-MD UBI target'; else echo '::error::XG-040G-MD UBI target missing'; exit 1; fi
+          if grep -qx 'CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y' .config; then echo '[OK] XG-040G-MD UBI target'; else echo '::error::XG-040G-MD UBI target missing'; exit 1; fi
           if grep -qx 'CONFIG_PACKAGE_kmod-nft-offload=y' .config; then echo '[OK] kmod-nft-offload'; else echo '::error::kmod-nft-offload missing'; exit 1; fi
           if grep -qx 'CONFIG_PACKAGE_kmod-nf-flow=y' .config; then echo '[OK] kmod-nf-flow'; else echo '::error::kmod-nf-flow missing'; exit 1; fi
 
