@@ -146,6 +146,12 @@ jobs:
           [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -C || true
           echo "ccache cleared: toolchain cache kept, object cache dropped"
 
+      - name: Validate odhcpd patch (exact revision, fuzz=0)
+        run: bash ./scripts/validate-odhcpd-patch.sh
+
+      - name: Compile odhcpd package (full and ipv6only variants)
+        run: make package/network/services/odhcpd/compile -j1 V=s
+
       - name: Compile firmware
         run: |
           [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -z || true
