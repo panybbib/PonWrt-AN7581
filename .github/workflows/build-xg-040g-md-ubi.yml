@@ -23,7 +23,7 @@ env:
   CCACHE_MAXSIZE: 4G
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   BUILD_CACHE_PREFIX: ponwrt-build-xg040gmd-ubi
-  BUILD_REF: XG-040G-MD-UBI
+  BUILD_REF: ${{ github.ref_name }}
 
 jobs:
   build:
@@ -43,7 +43,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: XG-040G-MD-UBI
+          ref: ${{ github.ref }}
 
       - name: Resolve source commit
         id: src
@@ -139,6 +139,12 @@ jobs:
 
       - name: Download package sources
         run: make download -j"$(nproc)"
+
+      - name: Validate odhcpd patch (exact revision, fuzz=0)
+        run: bash ./scripts/validate-odhcpd-patch.sh
+
+      - name: Compile odhcpd package (full and ipv6only variants)
+        run: make package/network/services/odhcpd/compile -j1 V=s
 
       - name: Clear ccache for full recompile
         if: github.event.inputs.cache_mode == '重新编译'
