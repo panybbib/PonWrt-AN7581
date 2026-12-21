@@ -1,15 +1,10 @@
 From: PonWrt Maintainers <noreply@ponwrt.local>
 Subject: [PATCH] airoha-xpon: enable upstream RX MBI overrun recovery by default
 
-The current pon_drivers feed already implements a deferred XG-PON MAC
-restart for RX MBI FIFO overruns. Its threshold defaults to zero, which
-disables the recovery path. Enable the existing recovery at ten events
-within its ten-second window, while keeping the module parameter writable
-so operators can disable it or tune the threshold at runtime.
-
-This intentionally uses the feed's current recovery implementation rather
-than carrying a duplicate state machine that no longer applies to current
-upstream source.
+The current pon_drivers feed already implements deferred XG-PON MAC
+recovery for RX MBI FIFO overruns. Enable the existing recovery with a
+default threshold of ten events per ten seconds. Keep the module parameter
+writable so operators can tune it or set it to zero to disable recovery.
 
 ---
 diff --git a/airoha-xpon/src/airoha-xpon-xgpon.c b/airoha-xpon/src/airoha-xpon-xgpon.c
