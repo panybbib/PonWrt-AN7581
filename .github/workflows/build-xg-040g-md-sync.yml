@@ -148,6 +148,9 @@ jobs:
       - name: Validate odhcpd patch (exact revision, fuzz=0)
         run: bash ./scripts/validate-odhcpd-patch.sh
 
+      - name: Install OpenWrt host tools
+        run: make tools/install -j"$(nproc)" V=s
+
       - name: Compile odhcpd package (full and ipv6only variants)
         run: make package/network/services/odhcpd/compile -j1 V=s
 
