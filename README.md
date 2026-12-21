@@ -36,6 +36,24 @@
 | **Nokia** | XG-040G-TF (UBI) | `ponwrt-airoha-an7581-nokia_xg-040g-tf-ubi` | AN7581 有线光猫 | 同批出包，无实机测试 |
 | **Unionman** | UNG00A | `ponwrt-airoha-an7581-unionman_ung00a` | AN7581 + 2.5G 有线光猫 | 同批出包，无实机测试 |
 
+| SoC | Device | Profile | Stock calibration / identity data |
+| --- | --- | --- | --- |
+| AN7581 | FiberHome AN4475-G2 | `fiberhome_an4475-g2` | `factory` (2 MiB AN4-2MiB) |
+| AN7581 | FiberHome HG5382A | `fiberhome_hg5382a` | `factory` |
+| AN7581 | FiberHome HG5385F CT | `fiberhome_hg5385f-ct` | `factory` |
+| AN7581 | FiberHome HG5585F CT | `fiberhome_hg5585f-ct` | `factory` |
+| AN7581 | FiberHome HG5585F CU | `fiberhome_hg5585f-cu` | `factory` |
+| AN7581 | Gemtek XG2010G | `gemtek_xg2010g` | `dsd` |
+| AN7581 | Nokia XG-040G-MD UBI | `nokia_xg-040g-md-ubi` | `bosa`, `ri` |
+| AN7581 | Nokia XG-040G-TF UBI | `nokia_xg-040g-tf-ubi` | `bosa`, `ri` |
+| AN7581 | UnionMan UNG00A | `unionman_ung00a` | `reservearea` |
+| AN7581 | ZNXT ZN504XG-D | `znxt_zn504xg-d` | `reservearea` |
+| AN7581 | ZNXT ZN515XG-D | `znxt_zn515xg-d` | `reservearea` |
+| AN7581 | H3C HM2004-DU | `h3c_hm2004-du` | `factory` |
+| AN7583 | FiberHome HG5380A UBI | `fiberhome_hg5380a-ubi` | `bosacal`, `identity` |
+| AN7583 | FiberHome HG5580A UBI | `fiberhome_hg5580a-ubi` | `bosacal`, `identity` |
+| AN7583 | Nokia XG-040G-MF | `nokia_xg-040g-mf`, `nokia_xg-040g-mf-ubi` | `bosa`, `ri` |
+
 > [!NOTE]
 > `configs/an7581.config` 刻意保持关闭了 3 款无 PON 的海外路由器（`quantum_q1000k-ubi`、`gemtek_w1700k-ubi`、`nokia_valyrian`）。
 
