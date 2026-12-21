@@ -131,7 +131,7 @@ diff -ruN a/src/dhcpv6-ia.c b/src/dhcpv6-ia.c
  		return false;
  
  	/* Try honoring the hint first.
-@@ -594,8 +620,43 @@
+@@ -594,8 +620,44 @@
  static void handle_addrlist_change(struct netevent_handler_info *info)
  {
  	struct interface *iface = info->iface;
@@ -151,8 +151,9 @@ diff -ruN a/src/dhcpv6-ia.c b/src/dhcpv6-ia.c
 +							info->addrs_old.len, now);
 +
 +		list_for_each_entry(c, &iface->ia_assignments, head) {
-+			if (!(c->flags & OAF_DHCPV6_NA) || !set_changed ||
-+			    !c->accept_fr_nonce || c->fr_cnt != 0)
++			if (c->duid_len == 0 || !(c->flags & OAF_DHCPV6_NA) ||
++			    (!INFINITE_VALID(c->valid_until) && c->valid_until < now) ||
++			    !set_changed || !c->accept_fr_nonce || c->fr_cnt != 0)
 +				continue;
 +
 +			struct dhcpv6_lease *a;
@@ -177,7 +178,7 @@ diff -ruN a/src/dhcpv6-ia.c b/src/dhcpv6-ia.c
  	struct list_head reassign = LIST_HEAD_INIT(reassign);
  	time_t now = odhcpd_time();
  	bool set_changed = addrlist_set_changed(iface, info->addrs_old.addrs,
-@@ -628,11 +689,9 @@
+@@ -628,11 +690,9 @@
  			struct dhcpv6_lease *a;
  
  			start_reconf(c);
@@ -190,7 +191,7 @@ diff -ruN a/src/dhcpv6-ia.c b/src/dhcpv6-ia.c
  					a->fr_cnt = INT_MAX;
  		}
  	}
-@@ -653,6 +712,148 @@
+@@ -653,6 +713,148 @@
  
  static void finish_removal(struct dhcpv6_lease *a);
  
@@ -339,7 +340,7 @@ diff -ruN a/src/dhcpv6-ia.c b/src/dhcpv6-ia.c
  static void reconf_timeout_cb(struct uloop_timeout *event)
  {
  	struct dhcpv6_lease *a = container_of(event, struct dhcpv6_lease, fr_timer);
-@@ -989,8 +1190,10 @@
+@@ -989,8 +1191,10 @@
  			floor_valid_lifetime = leasetime;
  		}
  
@@ -352,7 +353,7 @@ diff -ruN a/src/dhcpv6-ia.c b/src/dhcpv6-ia.c
  		size_t m = get_preferred_addr(addrs, addrlen);
  		struct dhcpv6_lease_addr *lease_addrs = NULL;
  
-@@ -1134,8 +1337,10 @@
+@@ -1134,8 +1338,10 @@
  				continue;
  
  			if (a) {
@@ -365,7 +366,7 @@ diff -ruN a/src/dhcpv6-ia.c b/src/dhcpv6-ia.c
  
  				for (size_t i = 0; i < addrlen; ++i) {
  					struct in6_addr addr;
-@@ -1299,8 +1504,10 @@
+@@ -1299,8 +1505,10 @@
  static bool dhcpv6_ia_on_link(const struct dhcpv6_ia_hdr *ia, struct dhcpv6_lease *a,
  		struct interface *iface)
  {
@@ -378,7 +379,7 @@ diff -ruN a/src/dhcpv6-ia.c b/src/dhcpv6-ia.c
  	time_t now = odhcpd_time();
  	uint8_t *odata, *end = ((uint8_t*)ia) + htons(ia->len) + DHCPV6_OPT_HDR_SIZE;
  	uint16_t otype, olen;
-@@ -1732,7 +1939,10 @@
+@@ -1732,7 +1940,10 @@
  			}
  
  			/* Status evaluation */
