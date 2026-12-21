@@ -151,6 +151,14 @@ jobs:
       - name: Install OpenWrt host tools
         run: make tools/install -j"$(nproc)" V=s
 
+      - name: Install OpenWrt target toolchain
+        run: |
+          make toolchain/install -j"$(nproc)" V=s
+          TOOLCHAIN_DIR=$(find staging_dir -maxdepth 1 -type d -name 'toolchain-*' -print -quit)
+          test -n "$TOOLCHAIN_DIR"
+          echo "=== Target toolchain runtime libraries ==="
+          ls -l "$TOOLCHAIN_DIR"/lib/libgcc_s.so.*
+
       - name: Compile odhcpd package (full and ipv6only variants)
         run: make package/network/services/odhcpd/compile -j1 V=s
 
