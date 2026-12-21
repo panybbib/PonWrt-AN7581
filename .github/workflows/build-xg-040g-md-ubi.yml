@@ -1,5 +1,4 @@
 name: Build XG-040G-MD-UBI
-run-name: Build XG-040G-MD-UBI @ ${{ github.ref_name }}
 
 on:
   workflow_dispatch:
