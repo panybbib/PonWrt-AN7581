@@ -7,7 +7,7 @@ readonly PKG_DIR="$TOP_DIR/package/network/services/odhcpd"
 readonly PKG_MAKEFILE="$PKG_DIR/Makefile"
 readonly PATCH_DIR="$PKG_DIR/patches"
 readonly PATCH_DST="$PATCH_DIR/100-dhcpv6-use-netifd-delegated-prefix-pool.patch"
-readonly EXPECTED_ODHCPD_REV="26aa64a0bd819ba34bfcaebf02d0a3d8da530723"
+readonly EXPECTED_ODHCPD_REV="d9dd1aa8a754e434cda67ce6bf6f09d0869ecb08"
 
 die() { echo "::error::$*" >&2; exit 1; }
 
@@ -15,8 +15,8 @@ die() { echo "::error::$*" >&2; exit 1; }
 [ -f "$PKG_MAKEFILE" ] || die "Missing local odhcpd package Makefile: $PKG_MAKEFILE"
 grep -Fq "PKG_SOURCE_VERSION:=$EXPECTED_ODHCPD_REV" "$PKG_MAKEFILE" ||
   die "odhcpd source revision changed; revalidate the PD patch before staging"
-grep -Fq "statefiles_write();" "$PATCH_SRC" ||
-  die "odhcpd patch is not adapted to the current statefiles_write() API"
+grep -Fq "statefiles_dirty(iface);" "$PATCH_SRC" ||
+  die "odhcpd patch is not adapted to the current statefiles_dirty() API"
 if grep -Fq "iface->update_statefile = true;" "$PATCH_SRC"; then
   die "Stale odhcpd update_statefile API found in the patch"
 fi
