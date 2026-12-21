@@ -1,31 +1,41 @@
 #!/bin/sh
 
-# 1. 基础网络调优与禁用 br-lan IGMP Snooping（IPTV 已隔离在 br-iptv，防止 mDNS/HomeKit/NDP 组播被 260s 老化剪枝）
-uci -q batch <<'UCIEOF'
-set network.globals.packet_steering='0'
-set network.@device[0].igmp_snooping='0'
-set network.wan.sourcefilter='0'
-commit network
-UCIEOF
+# 1. 基础网络调优：关闭 packet steering，并按设备名定位 br-lan（不依赖 UCI 匿名 section 顺序）
+uci -q set network.globals.packet_steering='0'
+for section in $(uci -q show network | sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do
+    if [ "$(uci -q get "network.${section}.name")" = "br-lan" ]; then
+        uci -q set "network.${section}.igmp_snooping=0"
+    fi
+done
+if uci -q get network.wan >/dev/null 2>&1; then
+    uci -q set network.wan.sourcefilter='0'
+fi
+uci -q commit network
+# UCI list helper：仅在目标值不存在时追加，避免重复写入
+uci_add_list_once() {
+    local key="$1" value="$2" current
+    current="$(uci -q get "$key" 2>/dev/null || true)"
+    case " $current " in
+        *" $value "*) ;;
+        *) uci -q add_list "$key=$value" ;;
+    esac
+}
 if [ -f /etc/init.d/packet_steering ]; then
     /etc/init.d/packet_steering disable 2>/dev/null || true
     /etc/init.d/packet_steering stop 2>/dev/null || true
 fi
 
-# 1.1 默认全开启 Firewall4 硬件流卸载、关闭 FullCone 与原生 mtu_fix，并接入 Honk/PPE 精确门控
-uci -q batch <<'UCIEOF'
+# 1.1 Firewall4 flowtable：保留分支启用的 nft flow/PPE 路径；Honk 已不在默认固件中，不创建 Honk gate
+if uci -q get firewall.@defaults[0] >/dev/null 2>&1; then
+    uci -q batch <<'UCIEOF'
 set firewall.@defaults[0].flow_offloading='1'
 set firewall.@defaults[0].flow_offloading_hw='1'
 set firewall.@defaults[0].fullcone='0'
-set firewall.honk_ppe_gate=include
-set firewall.honk_ppe_gate.type='script'
-set firewall.honk_ppe_gate.path='/usr/libexec/honk-ppe-gate.sh'
-set firewall.honk_ppe_gate.fw4_compatible='1'
-set firewall.honk_ppe_gate.enabled='1'
 commit firewall
 UCIEOF
-
-# 清理旧版重复的 mss_clamp include 与无效的 proxy (tun0) zone
+fi
+# 清理旧版 Honk gate、重复 MSS include 与代理 zone 残留
+uci -q delete firewall.honk_ppe_gate 2>/dev/null || true
 uci -q delete firewall.mss_clamp 2>/dev/null || true
 uci -q delete firewall.proxy 2>/dev/null || true
 uci -q delete firewall.lan_proxy 2>/dev/null || true
@@ -33,9 +43,12 @@ uci -q delete firewall.proxy_lan 2>/dev/null || true
 uci -q delete firewall.proxy_wan 2>/dev/null || true
 rm -f /etc/nftables.d/99-mss-clamp.nft 2>/dev/null || true
 
-if ! uci -q get firewall.@zone[1].network | grep -qw 'wan_6'; then
-    uci -q add_list firewall.@zone[1].network='wan_6'
-fi
+# 按 zone.name 定位 WAN zone，避免匿名 @zone[1] 顺序变化；同时关闭原生 mtu_fix
+for section in $(uci -q show firewall | sed -n 's/^firewall\.\([^.=]*\)=zone$/\1/p'); do
+    [ "$(uci -q get "firewall.${section}.name")" = "wan" ] || continue
+    uci_add_list_once "firewall.${section}.network" 'wan_6'
+    uci -q set "firewall.${section}.mtu_fix=0"
+done
 uci -q commit firewall
 
 # 1.2 预置 LuCI 默认主题为 Maofan（保留 Vantage 可选）、提升 uhttpd 并发，并按需启用 HTTPS 监听（保持非强制跳转以兼容自定义 HTTP 端口）
@@ -58,61 +71,54 @@ if [ -f /etc/init.d/maofan-collector ]; then
 fi
 chmod -x /usr/libexec/rpcd/luci.airoha_npu.bak 2>/dev/null || true
 
-# 1.3 预置单线复用异 VLAN IPTV 桥接与端口隔离 (pon0.45 IGMP 上行 + pon0.50 组播下行)
-if [ -z "$(uci -q get network.iptv)" ]; then
-    uci -q batch <<'UCIEOF'
-set network.pon0_45=bridge-port
-set network.pon0_45.device='pon0.45'
-set network.pon0_45.isolate='1'
+# 1.3 预置单线复用异 VLAN IPTV 桥接（pon0.45 IGMP 上行 + pon0.50 组播下行）
+# 分别配置 bridge-port、bridge device 和 interface，避免部分配置已存在时漏建其他对象。
+uci -q set network.pon0_45=bridge-port
+uci -q set network.pon0_45.device='pon0.45'
+uci -q set network.pon0_45.isolate='1'
+uci -q set network.pon0_50=bridge-port
+uci -q set network.pon0_50.device='pon0.50'
+uci -q set network.pon0_50.isolate='1'
+uci -q set network.pon0_50.learning='0'
 
-set network.pon0_50=bridge-port
-set network.pon0_50.device='pon0.50'
-set network.pon0_50.isolate='1'
-set network.pon0_50.learning='0'
+uci -q set network.br_iptv=device
+uci -q set network.br_iptv.name='br-iptv'
+uci -q set network.br_iptv.type='bridge'
+uci -q set network.br_iptv.igmp_snooping='0'
+uci_add_list_once network.br_iptv.ports 'pon0.45'
+uci_add_list_once network.br_iptv.ports 'pon0.50'
 
-set network.br_iptv=device
-set network.br_iptv.name='br-iptv'
-set network.br_iptv.type='bridge'
-set network.br_iptv.igmp_snooping='0'
-add_list network.br_iptv.ports='pon0.45'
-add_list network.br_iptv.ports='pon0.50'
-
-set network.iptv=interface
-set network.iptv.proto='static'
-set network.iptv.device='br-iptv'
-set network.iptv.ipaddr='169.254.50.2'
-set network.iptv.netmask='255.255.255.0'
-set network.iptv.defaultroute='0'
-set network.iptv.peerdns='0'
-set network.iptv.delegate='0'
-commit network
-UCIEOF
+if ! uci -q get network.iptv >/dev/null 2>&1; then
+    uci -q set network.iptv=interface
+    uci -q set network.iptv.proto='static'
+    uci -q set network.iptv.device='br-iptv'
+    uci -q set network.iptv.ipaddr='169.254.50.2'
+    uci -q set network.iptv.netmask='255.255.255.0'
+    uci -q set network.iptv.defaultroute='0'
+    uci -q set network.iptv.peerdns='0'
+    uci -q set network.iptv.delegate='0'
 fi
+uci -q commit network
 
-if [ -z "$(uci -q get firewall.iptv)" ]; then
-    uci -q batch <<'UCIEOF'
-set firewall.iptv=zone
-set firewall.iptv.name='iptv'
-set firewall.iptv.input='DROP'
-set firewall.iptv.output='ACCEPT'
-set firewall.iptv.forward='DROP'
-add_list firewall.iptv.network='iptv'
-
-set firewall.allow_iptv_igmp=rule
-set firewall.allow_iptv_igmp.name='Allow-IPTV-IGMP'
-set firewall.allow_iptv_igmp.src='iptv'
-set firewall.allow_iptv_igmp.proto='igmp'
-set firewall.allow_iptv_igmp.target='ACCEPT'
-
-set firewall.allow_iptv_mcast=rule
-set firewall.allow_iptv_mcast.name='Allow-IPTV-Multicast'
-set firewall.allow_iptv_mcast.src='iptv'
-set firewall.allow_iptv_mcast.proto='udp'
-set firewall.allow_iptv_mcast.dest_ip='224.0.0.0/4'
-set firewall.allow_iptv_mcast.target='ACCEPT'
-commit firewall
-UCIEOF
-fi
+# IPTV zone 和规则独立补齐，不因 zone 已存在而跳过规则创建
+uci -q set firewall.iptv=zone
+uci -q set firewall.iptv.name='iptv'
+uci -q set firewall.iptv.input='DROP'
+uci -q set firewall.iptv.output='ACCEPT'
+uci -q set firewall.iptv.forward='DROP'
+uci_add_list_once firewall.iptv.network 'iptv'
+uci -q set firewall.allow_iptv_igmp=rule
+uci -q set firewall.allow_iptv_igmp.name='Allow-IPTV-IGMP'
+uci -q set firewall.allow_iptv_igmp.src='iptv'
+uci -q set firewall.allow_iptv_igmp.proto='igmp'
+uci -q set firewall.allow_iptv_igmp.target='ACCEPT'
+uci -q set firewall.allow_iptv_mcast=rule
+uci -q set firewall.allow_iptv_mcast.name='Allow-IPTV-Multicast'
+uci -q set firewall.allow_iptv_mcast.src='iptv'
+uci -q set firewall.allow_iptv_mcast.proto='udp'
+uci -q set firewall.allow_iptv_mcast.dest_ip='224.0.0.0/4'
+uci -q set firewall.allow_iptv_mcast.target='ACCEPT'
+uci -q commit firewall
 
 # 2. 预置 rtp2httpd 高性能组播/RTSP/FCC 代理参数
 if [ -f /etc/config/rtp2httpd ]; then
@@ -144,25 +150,18 @@ if [ -f /etc/config/udpxy ]; then
     uci -q commit udpxy
 fi
 
-# 3. 抑制 Tailscale stderr 正常路由探针被误判为 err 刷屏
-if [ -f /etc/config/tailscale ]; then
-    uci -q set tailscale.settings.log_stderr='0'
-    uci -q commit tailscale
-fi
-
 # 3.1 默认停用空转的 ttyd 开机自启（保留软件包与 LuCI 入口，按需启用即可，节省 ~4MiB 常驻内存）
 if [ -x /etc/init.d/ttyd ]; then
     /etc/init.d/ttyd disable 2>/dev/null || true
     /etc/init.d/ttyd stop 2>/dev/null || true
 fi
 
-# 4. 代理与网络配置目录预置、赋予统一调优与门控脚本权限并清理旧冲突脚本残留
-mkdir -p /etc/honk
+# 4. 网络调优脚本权限与旧版冲突脚本清理
 rm -f /etc/hotplug.d/iface/90-ipv6-fix /etc/hotplug.d/net/98-pppoe-rps /etc/hotplug.d/net/99-multicast /etc/sysctl.d/98-bt-conntrack.conf /etc/sysctl.d/99-bt-ppe-tuning.conf /etc/sysctl.d/99-custom-net-optimization.conf /etc/sysctl.d/99-memory-optimized.conf /etc/sysctl.d/30-network-buffers.conf /etc/sysctl.d/20-airoha-memory.conf 2>/dev/null || true
 if [ -f /etc/crontabs/root ] && grep -q "npu-p7-watchdog.sh" /etc/crontabs/root 2>/dev/null; then
     sed -i '/npu-p7-watchdog\.sh/d' /etc/crontabs/root 2>/dev/null || true
 fi
-chmod +x /etc/hotplug.d/net/50-fw4-bridge-reload /etc/hotplug.d/net/55-fw4-pppoe-reload /etc/hotplug.d/iface/55-fw4-offload-check /usr/libexec/fw4-offload-check.sh /usr/libexec/ponwrt-net-tuning.sh /usr/libexec/honk-ppe-gate.sh /etc/hotplug.d/net/98-ponwrt-net /etc/hotplug.d/iface/98-ponwrt-tuning 2>/dev/null || true
+chmod +x /etc/hotplug.d/net/55-fw4-pppoe-reload /etc/hotplug.d/iface/55-fw4-offload-check /usr/libexec/fw4-offload-check.sh /usr/libexec/ponwrt-net-tuning.sh /etc/hotplug.d/net/98-ponwrt-net /etc/hotplug.d/iface/98-ponwrt-tuning 2>/dev/null || true
 chmod +x /etc/hotplug.d/iface/95-iptv-m3u-ip 2>/dev/null || true
 
 LAN_IP=$(uci -q get network.lan.ipaddr | cut -d/ -f1)
@@ -174,44 +173,27 @@ fi
 uci -q set system.@system[0].zram_comp_algo='lzo-rle'
 uci -q commit system
 
-# 8. QWRT 经典性能调优：iperf3 测速绑定 Core 3、wget 证书防抖、dnsmasq 降噪
+# 8. 轻量化诊断与 dnsmasq 降噪
 sed -i '/iperf3=/d' /etc/profile 2>/dev/null
 echo "alias iperf3='iperf3 -A 3'" >> /etc/profile
-echo 'hsts=0' > /root/.wgetrc
-sed -i '/log-facility/d' /etc/dnsmasq.conf 2>/dev/null
-echo "log-facility=/dev/null" >> /etc/dnsmasq.conf
+# dnsmasq-full 使用 UCI 生成运行配置，不直接改写可能未被 include 的 /etc/dnsmasq.conf
+for section in $(uci -q show dhcp | sed -n 's/^dhcp\.\([^.=]*\)=dnsmasq$/\1/p'); do
+    uci -q set "dhcp.${section}.logfacility=/dev/null"
+done
+uci -q commit dhcp
 
-# 9. 烽火 (FiberHome) PON 认证与代理配置跨版本升级自动保护机制
+# 9. Nokia XG-040G-MD PON / ZeroTier 配置升级保护
 SYSUPGRADE_CONF="/etc/sysupgrade.conf"
-for path in "/usr/bin/honk" "/usr/bin/honk-core" "/etc/honk" "/etc/config/honk" "/etc/config/pon" "/etc/fiberhome_pon_backup.uci" "/etc/fiberhome_pon_info.txt" "/etc/tailscale" "/etc/nftables.d/30-sidestore.nft"; do
-    if ! grep -q "^$path$" "$SYSUPGRADE_CONF" 2>/dev/null; then
+for path in "/etc/config/pon" "/etc/config/zerotier"; do
+    if ! grep -Fqx "$path" "$SYSUPGRADE_CONF" 2>/dev/null; then
         echo "$path" >> "$SYSUPGRADE_CONF"
     fi
 done
 
-if [ -x /usr/sbin/backup-fiberhome-pon.sh ] && [ -f /etc/config/pon ]; then
-    /usr/sbin/backup-fiberhome-pon.sh 2>/dev/null || true
-elif [ -x /usr/sbin/restore-fiberhome-pon.sh ] && [ ! -s /etc/config/pon ] && [ -f /etc/fiberhome_pon_backup.uci ]; then
-    /usr/sbin/restore-fiberhome-pon.sh 2>/dev/null || true
-fi
+# 10. cpufreq 保留软件包默认 governor，不在首次启动脚本中强制 performance。
 
-# 10. CPU 满频 performance (1.2GHz) 调度与轻量化内存释放
-if [ -f /etc/config/cpufreq ]; then
-    uci -q batch <<'UCIEOF'
-set cpufreq.cpufreq=settings
-set cpufreq.cpufreq.governor0='performance'
-set cpufreq.cpufreq.minfreq0='500000'
-set cpufreq.cpufreq.maxfreq0='1200000'
-set cpufreq.global=settings
-set cpufreq.global.set='1'
-commit cpufreq
-UCIEOF
-fi
 
-/etc/init.d/samba4 disable 2>/dev/null || true
-/etc/init.d/wsdd2 disable 2>/dev/null || true
-
-# 11. SSDP/WSD 组播免连接跟踪 (NOTRACK)，按幂等判断写入避免覆盖用户手动修改
+# 11. SSDP 组播免连接跟踪 (NOTRACK)，仅保留 UPnP 所需规则
 if [ -z "$(uci -q get firewall.upnp_ssdp_notrack)" ]; then
     uci -q batch <<'UCIEOF'
 set firewall.upnp_ssdp_notrack=rule
@@ -225,32 +207,9 @@ set firewall.upnp_ssdp_notrack.target='NOTRACK'
 commit firewall
 UCIEOF
 fi
-if [ -z "$(uci -q get firewall.wsd_ipv4_notrack)" ]; then
-    uci -q batch <<'UCIEOF'
-set firewall.wsd_ipv4_notrack=rule
-set firewall.wsd_ipv4_notrack.name='WSD IPv4 multicast discovery'
-set firewall.wsd_ipv4_notrack.src='lan'
-set firewall.wsd_ipv4_notrack.family='ipv4'
-set firewall.wsd_ipv4_notrack.proto='udp'
-set firewall.wsd_ipv4_notrack.dest_ip='239.255.255.250'
-set firewall.wsd_ipv4_notrack.dest_port='3702'
-set firewall.wsd_ipv4_notrack.target='NOTRACK'
-commit firewall
-UCIEOF
-fi
-if [ -z "$(uci -q get firewall.wsd_ipv6_notrack)" ]; then
-    uci -q batch <<'UCIEOF'
-set firewall.wsd_ipv6_notrack=rule
-set firewall.wsd_ipv6_notrack.name='WSD IPv6 multicast discovery'
-set firewall.wsd_ipv6_notrack.src='lan'
-set firewall.wsd_ipv6_notrack.family='ipv6'
-set firewall.wsd_ipv6_notrack.proto='udp'
-set firewall.wsd_ipv6_notrack.dest_ip='ff02::c'
-set firewall.wsd_ipv6_notrack.dest_port='3702'
-set firewall.wsd_ipv6_notrack.target='NOTRACK'
-commit firewall
-UCIEOF
-fi
+# WSDD2 未纳入当前固件，清理旧版本遗留的 WSD NOTRACK 规则。
+uci -q delete firewall.wsd_ipv4_notrack 2>/dev/null || true
+uci -q delete firewall.wsd_ipv6_notrack 2>/dev/null || true
 
 # 12. 预置中国标准时间 (Asia/Shanghai)、512KB 日志缓冲与启用本地 NTP Server (配合 ntp_redirect 消除黑洞)
 uci -q batch <<'UCIEOF'
@@ -263,14 +222,18 @@ UCIEOF
 /etc/init.d/system reload 2>/dev/null || true
 /etc/init.d/sysntpd restart 2>/dev/null || true
 
-# 13. 强制重定向局域网 NTP (UDP 123) 请求至路由器本地已开启监听的 NTP 服务
-if [ -z "$(uci -q get firewall.ntp_redirect)" ]; then
-    uci -q batch <<'UCIEOF'
+# 13. 将 LAN IPv4 NTP 请求明确 DNAT 到路由器本机，避免缺少目标地址的无效 redirect
+LAN_IP="$(uci -q get network.lan.ipaddr | cut -d/ -f1)"
+if [ -n "$LAN_IP" ]; then
+    uci -q batch <<UCIEOF
 set firewall.ntp_redirect=redirect
 set firewall.ntp_redirect.name='Redirect-NTP'
 set firewall.ntp_redirect.src='lan'
+set firewall.ntp_redirect.family='ipv4'
 set firewall.ntp_redirect.proto='udp'
 set firewall.ntp_redirect.src_dport='123'
+set firewall.ntp_redirect.dest_ip='$LAN_IP'
+set firewall.ntp_redirect.dest_port='123'
 set firewall.ntp_redirect.target='DNAT'
 commit firewall
 UCIEOF
@@ -282,23 +245,11 @@ if uci -q get dhcp.lan >/dev/null 2>&1; then
     uci -q commit dhcp
 fi
 
-# 15. 移除 Dropbear 物理网口硬绑定 (-l br-lan)，允许经 Tailscale (tailscale0) 等受信任 VPN 接口直连 SSH（wan 与 iptv 仍由 fw4 默认拒绝）
+# 15. 移除 Dropbear 物理网口硬绑定 (-l br-lan)，允许经 ZeroTier 等受信任 VPN 接口直连 SSH（wan 与 iptv 仍由 fw4 默认拒绝）
 if uci -q get dropbear.main.DirectInterface >/dev/null 2>&1; then
     uci -q delete dropbear.main.DirectInterface
     uci -q delete dropbear.main._direct
     uci -q commit dropbear
-fi
-
-# 16. 清理旧版配置遗留的过短 max_inactivity='60'，回落至 hostapd 官方内置默认 ap_max_inactivity=300 秒（不覆盖用户其他自定义值）
-if [ -f /etc/config/wireless ]; then
-    WIRELESS_CHANGED=0
-    for sec in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-iface$/\1/p"); do
-        if [ "$(uci -q get "wireless.${sec}.max_inactivity")" = "60" ]; then
-            uci -q delete "wireless.${sec}.max_inactivity"
-            WIRELESS_CHANGED=1
-        fi
-    done
-    [ "$WIRELESS_CHANGED" = "1" ] && uci -q commit wireless
 fi
 
 exit 0
