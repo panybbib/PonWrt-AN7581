@@ -1,10 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# 温度遥测辅助脚本（CPU / WiFi / PON 光模块）
+# 温度遥测辅助脚本（CPU / PON 光模块）
 # 参考自 ztb666ai/Actions-OpenWrt-AN758X
-# 输出示例：CPU: 58.7°C, WiFi: 46.0°C 48.0°C, PON: 43.4°C
+# 输出示例：CPU: 58.7°C, PON: 43.4°C
 
-IEEE_PATH="/sys/class/ieee80211"
 THERMAL_PATH="/sys/class/thermal"
 
 # 是否在温度行附带 PON 收发光功率 / 偏置电流 / 电压（0=仅温度，1=全套）
@@ -41,15 +40,6 @@ if [ -r "$THERMAL_PATH/thermal_zone0/temp" ]; then
 	cpu_temp="$(fmt_c "$THERMAL_PATH/thermal_zone0/temp")"
 fi
 
-# WiFi 温度（兼容 mt76 两种 hwmon 挂载路径）
-wifi_temp=""
-for p in "$IEEE_PATH"/phy*/hwmon*/temp1_input \
-         "$IEEE_PATH"/phy*/device/hwmon/hwmon*/temp1_input; do
-	[ -r "$p" ] || continue
-	t="$(fmt_c "$p")"
-	[ -n "$t" ] && wifi_temp="${wifi_temp:+$wifi_temp }$t"
-done
-
 # PON 光模块温度（及可选光功率）
 pon_temp="" pon_tx="" pon_rx="" pon_bias="" pon_volt=""
 if [ -n "$PON_JSON" ]; then
@@ -62,18 +52,14 @@ if [ -n "$PON_JSON" ]; then
 	fi
 fi
 
-out=""
-[ -n "$cpu_temp" ] && out="CPU: $cpu_temp"
-[ -n "$wifi_temp" ] && out="${out:+$out, }WiFi: $wifi_temp"
+[ -n "$cpu_temp" ] || cpu_temp="--"
+[ -n "$pon_temp" ] || pon_temp="--"
 
-if [ -n "$pon_temp" ]; then
-	pon="PON: ${pon_temp}°C"
-	[ -n "$pon_tx" ]   && pon="$pon ↑${pon_tx}dBm"
-	[ -n "$pon_rx" ]   && pon="$pon ↓${pon_rx}dBm"
-	[ -n "$pon_bias" ] && pon="$pon ${pon_bias}mA"
-	[ -n "$pon_volt" ] && pon="$pon ${pon_volt}V"
-	out="${out:+$out, }$pon"
+out="CPU: ${cpu_temp}, PON: ${pon_temp}°C"
+if [ "$SHOW_PON_OPTICS" = "1" ] && [ "$pon_temp" != "--" ]; then
+	[ -n "$pon_tx" ]   && out="$out ↑${pon_tx}dBm"
+	[ -n "$pon_rx" ]   && out="$out ↓${pon_rx}dBm"
+	[ -n "$pon_bias" ] && out="$out ${pon_bias}mA"
+	[ -n "$pon_volt" ] && out="$out ${pon_volt}V"
 fi
-
-[ -n "$out" ] || out="No temperature info"
 printf '%s' "$out"

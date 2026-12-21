@@ -1,5 +1,8 @@
 #!/bin/sh
 
+uci -q set system.@system[0].hostname='PonWrt'
+uci -q commit system
+
 # 1. 基础网络调优：关闭 packet steering，并按设备名定位 br-lan（不依赖 UCI 匿名 section 顺序）
 uci -q set network.globals.packet_steering='0'
 for section in $(uci -q show network | sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do

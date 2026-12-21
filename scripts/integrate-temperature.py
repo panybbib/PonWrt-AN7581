@@ -78,6 +78,18 @@ var callGetTempInfo = rpc.declare({
                 (source / PAGE).write_text(page)
                 print("Injected LuCI status temperature row.")
 
+    # 3.1 Strip SNAPSHOT from the LuCI System page firmware version.
+    if (source / PAGE).exists():
+        page = (source / PAGE).read_text()
+        old_version = "(L.isObject(boardinfo.release) ? boardinfo.release.description + ' / ' : '') + (luciversion || '')"
+        new_version = "((L.isObject(boardinfo.release) ? (boardinfo.release.description || '').replace(/\\\\bSNAPSHOT\\\\b/g, '').replace(/\\\\s+/g, ' ').trim() : '') || '') + (luciversion ? ' / ' + luciversion : '')"
+        if old_version in page:
+            page = page.replace(old_version, new_version, 1)
+            (source / PAGE).write_text(page)
+            print("Removed SNAPSHOT from LuCI firmware version display.")
+        elif new_version not in page:
+            raise SystemExit("Error: unexpected LuCI firmware-version expression; refusing an unverified patch")
+
     # 4. Patch ACL
     if (source / ACL).exists():
         try:

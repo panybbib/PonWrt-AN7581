@@ -12,7 +12,8 @@
 {% else %}
 		</main>
 {%
-	const dist_ver = match(version.distversion ?? '', /^[0-9A-Za-z][0-9A-Za-z.+-]*/);
+	const dist_match = match(version.distversion ?? '', /^[0-9A-Za-z][0-9A-Za-z.+-]*/);
+	const dist_ver = dist_match && dist_match[0] != 'SNAPSHOT' ? dist_match : null;
 	const luci_name = match(version.luciname ?? '', /^[A-Za-z][A-Za-z0-9]*/);
 	const luci_ver = match(version.luciversion ?? '', /[0-9]+\.[0-9]+/);
 -%}

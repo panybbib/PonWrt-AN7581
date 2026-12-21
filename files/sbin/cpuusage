@@ -88,5 +88,5 @@ if [ -n "$out" ]; then
 	printf '%s' "$out"
 else
 	fallback="$(legacy_usage)"
-	printf '%s' "${fallback:-?}"
+	printf '%s' 'USR: ? SYS: ? · CPU0 ? CPU1 ? CPU2 ? CPU3 ?'
 fi
