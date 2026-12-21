@@ -180,6 +180,19 @@ jobs:
           ls -lh
           echo "FIRMWARE_DIR=$PWD" >> $GITHUB_ENV
 
+      - name: Generate per-package size reports
+        run: |
+          set -euo pipefail
+          MANIFEST=$(find output -maxdepth 1 -type f -name '*.manifest' -print -quit)
+          test -n "$MANIFEST"
+          test -d bin/packages
+          python3 scripts/report-package-sizes.py \
+            --manifest "$MANIFEST" \
+            --package-dir bin/packages \
+            --output-dir output
+          echo "=== Package size report preview ==="
+          sed -n '1,25p' output/package-sizes.txt
+
       - name: Upload Firmware Artifacts
         uses: actions/upload-artifact@v4
         with:
