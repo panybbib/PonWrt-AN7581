@@ -1,0 +1,50 @@
+# Reproducible source pins: official ImmortalWrt base + independent Airoha PON feeds.
+IMMORTALWRT_REPO=https://github.com/immortalwrt/immortalwrt
+IMMORTALWRT_BRANCH=master
+IMMORTALWRT_COMMIT=73bc086a62f951d96e5d7404f04c4d73e141cad2
+
+PON_DRIVERS_REPO=https://github.com/pbs05/openwrt-pon-drivers
+PON_DRIVERS_BRANCH=main
+PON_DRIVERS_COMMIT=47ad31349807099cf84c8ca9fb1a3f10120ef9ee
+PON_USERSPACE_REPO=https://github.com/pbs05/openwrt-pon-userspace
+PON_USERSPACE_BRANCH=main
+PON_USERSPACE_COMMIT=a903fcc80f4b89f9b9e59a02d3ba1fc5550819a5
+
+# ONU optics overview card from naoki66; only luci-app-pon-status is staged.
+PON_STATUS_UI_REPO=https://github.com/naoki66/OpenWrt_ONU_CONFIG
+PON_STATUS_UI_BRANCH=main
+PON_STATUS_UI_COMMIT=3cb13560459f1d51136dac662baa1f399028b2b4
+
+# Reference snapshot used only to vendor the reviewed PON/EN7581 kernel patches.
+PONWRT_REFERENCE_REPO=https://github.com/pbs05/ponwrt
+PONWRT_REFERENCE_COMMIT=f6977f2947eb355b106470354feae3d14868fbdd
+# Latest AN7581 kernel/PPE patch reference; not used as the firmware base.
+AIROHA_AN7581_REFERENCE_REPO=https://github.com/wuziwei/ponwrt-AN7581
+AIROHA_AN7581_REFERENCE_BRANCH=master
+AIROHA_AN7581_REFERENCE_COMMIT=80fcf6da838d11742a3f0ca2ccfe48ff1f418140
+
+AIROHA_NPU_UI_REPO=https://github.com/luanmuc/luci-app-airoha-npu
+AIROHA_NPU_UI_BRANCH=main
+AIROHA_NPU_UI_COMMIT=a4a1f20a01718f9cda99ffbba0095866ff2c7772
+LUCI_ZEROTIER_REPO=https://github.com/Ser9ei/luci-app-zerotier
+LUCI_ZEROTIER_TAG=v1.2.4
+LUCI_ZEROTIER_COMMIT=aa4d96c319adb11ff24b06a6a3945fa979fd9faf
+ZEROTIER_VERSION=1.16.2
+ZEROTIER_COMMIT=fc5c3ec22090b5b2a0f274e863651fe9ca489bf4
+ZEROTIER_SHA256=2c607f573c6e38815433af289d364a689a203b18b51125f06c4472014d0657f0
+HQOS_REPO=https://github.com/coolsnowwolf/luci
+HQOS_BRANCH=openwrt-25.12
+HQOS_COMMIT=aa40a0548aa587a67f3750e729bfaad47c158bdd
+RTP2HTTPD_REPO=https://github.com/stackia/rtp2httpd
+RTP2HTTPD_VERSION=3.17.2
+RTP2HTTPD_COMMIT=a54b5ebfbfd7155054900e4dd6e88387053d2160
+RTP2HTTPD_SOURCE_SHA256=ce866091321a0d69dff7e8f7dda5d68be94e901659ed7d2ff4896029c8200ee6
+
+# Reviewed AN7581 PPE flow-offload patch provenance (reference tree, not a source-tree switch).
+AIROHA_PPE_REFERENCE_REPO=https://github.com/wuziwei/ponwrt-ZN504-HG5585F
+AIROHA_PPE_REFERENCE_COMMIT=943daccd07e31c73a31772f91bc10f7bd308076c
+AIROHA_PPE_IPV6_PPPOE_FIX_COMMIT=eb0f26122c2d92f89ef47fa30c5ce0de4c4a70aa
+AIROHA_PPE_BRIDGE_PORT_FIX_COMMIT=b0ac32c09986f9e57b7021d1a2471d8fbae8ab52
+AIROHA_PSE_TDMA_SHARED_BUFFER_FIX_COMMIT=a3eb91fc593a50ea5b65c11213079618add7667e
+AIROHA_REFERENCE_KERNEL_FIXES_COMMIT=06d1a07eb36fcb9e733b07c617cf718fe0fb1237
+AIROHA_NPU_MAILBOX_ORDERING_FIX_COMMIT=ca676912a9fc9cd012e5ba3e15406736505263c2
