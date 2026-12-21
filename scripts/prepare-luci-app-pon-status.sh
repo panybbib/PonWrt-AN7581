@@ -209,6 +209,19 @@ with open(sys.argv[1], encoding="utf-8") as stream:
     json.load(stream)
 PY
 
+# Register package/custom as a feed and install the imported LuCI app so
+# its Kconfig symbol and package metadata are visible to make defconfig.
+readonly CUSTOM_FEED_LINE="src-link custom $PWD/package/custom"
+if grep -qE '^src-link[[:space:]]+custom[[:space:]]+' "$PWD/feeds.conf.default"; then
+  grep -qxF "$CUSTOM_FEED_LINE" "$PWD/feeds.conf.default" || die "a different custom feed path is already configured"
+else
+  printf '%s\n' "$CUSTOM_FEED_LINE" >> "$PWD/feeds.conf.default"
+fi
+./scripts/feeds update custom
+./scripts/feeds install -f -p custom luci-app-pon-status
+[ -L "$PWD/package/feeds/custom/luci-app-pon-status" ] || die "custom PON status feed link is missing"
+[ "$(readlink -f "$PWD/package/feeds/custom/luci-app-pon-status")" = "$(readlink -f "$DEST_PACKAGE")" ] || die "PON status package does not resolve to the pinned source"
+
 rm -rf "$SOURCE_DIR"
 echo "[ONU optics] Staged luci-app-pon-status"
 echo "[ONU optics] Source commit: $SOURCE_COMMIT"
