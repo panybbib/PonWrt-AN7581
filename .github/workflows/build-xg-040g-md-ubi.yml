@@ -136,7 +136,7 @@ jobs:
           fi
           make defconfig
           echo "=== Post-defconfig target and flow-offload validation ==="
-          grep -E '^(CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y|CONFIG_PACKAGE_kmod-(nft-offload|nf-flow|nft-nat|nft-core|nf-conntrack)=y|# CONFIG_(TARGET_DEVICE_airoha_an7581_DEVICE_.*|PACKAGE_kmod-(nft-offload|nf-flow)) is not set)' .config || true
+          grep -E '^(CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_.*=y|CONFIG_PACKAGE_kmod-(nft-offload|nf-flow)=y|# CONFIG_PACKAGE_kmod-(nft-offload|nf-flow) is not set)' .config || true
           TARGET_COUNT="$(grep -c '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_[^=]*=y
 
       - name: Download package sources
@@ -316,8 +316,8 @@ jobs:
           echo "TARGET_COUNT=$TARGET_COUNT"
           grep -qx 'CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y' .config || { echo "::error::XG-040G-MD UBI target was not selected after defconfig"; exit 1; }
           test "$TARGET_COUNT" -eq 1 || { echo "::error::Expected exactly one AN7581 device target, got $TARGET_COUNT"; exit 1; }
-          grep -qx 'CONFIG_PACKAGE_kmod-nft-offload=y' .config || { echo "::error::kmod-nft-offload was dropped by defconfig; inspect dependency resolution above"; exit 1; }
-          grep -qx 'CONFIG_PACKAGE_kmod-nf-flow=y' .config || { echo "::error::kmod-nf-flow was dropped by defconfig; inspect dependency resolution above"; exit 1; }
+          grep -qx 'CONFIG_PACKAGE_kmod-nft-offload=y' .config || { echo "::error::kmod-nft-offload was dropped by defconfig"; exit 1; }
+          grep -qx 'CONFIG_PACKAGE_kmod-nf-flow=y' .config || { echo "::error::kmod-nf-flow was dropped by defconfig"; exit 1; }
 
       - name: Download package sources
         run: make download -j"$(nproc)"
