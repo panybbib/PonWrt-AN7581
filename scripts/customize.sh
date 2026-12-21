@@ -230,4 +230,16 @@ if [ -L "./package/feeds/packages/squeezelite" ]; then
     rm -f "./package/feeds/packages/squeezelite"
 fi
 
+
+# 8. Sync the requested LuCI applications with the reviewed AN758X reference.
+# These scripts pin package sources and apply their matching runtime/i18n fixes.
+export GITHUB_WORKSPACE="${GITHUB_WORKSPACE:-$PWD}"
+bash "$GITHUB_WORKSPACE/scripts/replace-luci-app-adguardhome.sh"
+python3 "$GITHUB_WORKSPACE/scripts/patch-luci-dashboard-temperature-zh.py" \
+    "$PWD/feeds/luci/modules/luci-mod-dashboard/po/zh_Hans/dashboard.po"
+bash "$GITHUB_WORKSPACE/scripts/prepare-luci-app-pon-status.sh"
+bash "$GITHUB_WORKSPACE/scripts/prepare-luci-app-pppoe-relay.sh"
+bash "$GITHUB_WORKSPACE/scripts/prepare-zerotier.sh"
+python3 "$GITHUB_WORKSPACE/scripts/patch-luci-base-zh.py" "$PWD/feeds/luci"
+
 echo "=== [PonWrt-ZN504] Build preparation complete ==="
