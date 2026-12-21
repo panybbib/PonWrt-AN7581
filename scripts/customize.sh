@@ -242,4 +242,29 @@ bash "$GITHUB_WORKSPACE/scripts/prepare-luci-app-pppoe-relay.sh"
 bash "$GITHUB_WORKSPACE/scripts/prepare-zerotier.sh"
 python3 "$GITHUB_WORKSPACE/scripts/patch-luci-base-zh.py" "$PWD/feeds/luci"
 
+
+# 9. Re-index all feeds after importing pinned/local LuCI sources and fail
+# before Kconfig if any requested app, translation, or diagnostic tool is absent.
+rm -f tmp/.packageinfo tmp/.targetinfo
+rm -f tmp/info/.scan-packageinfo.stamp tmp/info/.scan-targetinfo.stamp
+rm -f tmp/.config-package.in tmp/.config-target.in
+make -s prepare-tmpinfo OPENWRT_BUILD=
+[ -s tmp/.packageinfo ] || { echo "::error::tmp/.packageinfo was not generated"; exit 1; }
+for pkg in \
+    luci-mod-dashboard luci-i18n-dashboard-zh-cn \
+    luci-app-ramfree luci-i18n-ramfree-zh-cn \
+    luci-app-mwan3 luci-app-upnp luci-app-autoreboot \
+    luci-app-watchcat watchcat luci-app-zerotier zerotier \
+    luci-app-smartdns smartdns luci-app-adguardhome adguardhome \
+    luci-app-pppoe-relay luci-i18n-pppoe-relay-zh-cn \
+    luci-theme-argon luci-app-pon luci-app-pon-status luci-i18n-pon-zh-cn \
+    bind-dig tcpdump ip-bridge mtd; do
+    grep -qx "Package: $pkg" tmp/.packageinfo || {
+        echo "::error::Required package source is not indexed: $pkg"
+        grep -n -A6 -B2 "$pkg" tmp/.packageinfo || true
+        exit 1
+    }
+done
+echo "[OK] All requested LuCI apps, Chinese catalogs and diagnostic tools are indexed."
+
 echo "=== [PonWrt-ZN504] Build preparation complete ==="
