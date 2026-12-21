@@ -135,9 +135,9 @@ jobs:
             printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           fi
           make defconfig
-          echo "=== Post-defconfig selected target symbols ==="
-          grep -E '^(CONFIG_TARGET_(DEVICE_)?airoha_an7581_DEVICE_.*=y|CONFIG_PACKAGE_kmod-(nft-offload|nf-flow)=)' .config || true
-          TARGET_COUNT="$(grep -c '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_[^=]*=y
+          echo '=== Post-defconfig Kconfig diagnostics ==='
+          grep -E '^(CONFIG_TARGET_.*DEVICE_.*=y|CONFIG_PACKAGE_kmod-(nft-offload|nf-flow)=)' .config || true
+          TARGET_COUNT=$(grep -c '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_[^=]*=y
 
       - name: Download package sources
         run: make download -j"$(nproc)"
@@ -312,24 +312,12 @@ jobs:
             done
 
           echo "cache rollover done, kept: $BUILD_CACHE_KEY"
- .config || true)"
+ .config || true)
           echo "TARGET_COUNT=$TARGET_COUNT"
-          if [ "$TARGET_COUNT" -ne 1 ]; then
-            echo "::error::Expected exactly one CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_* selection; found $TARGET_COUNT"
-            exit 1
-          fi
-          for required in \
-            'CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y' \
-            'CONFIG_PACKAGE_kmod-nft-offload=y' \
-            'CONFIG_PACKAGE_kmod-nf-flow=y'; do
-            if grep -Fqx "$required" .config; then
-              echo "[OK] $required"
-            else
-              echo "::error::Required Kconfig symbol missing or changed: $required"
-              grep -E '^(CONFIG_TARGET_.*DEVICE_.*=y|CONFIG_PACKAGE_kmod-(nft-offload|nf-flow)=|# CONFIG_PACKAGE_kmod-(nft-offload|nf-flow) is not set)' .config || true
-              exit 1
-            fi
-          done
+          if [ "$TARGET_COUNT" -ne 1 ]; then echo "::error::Expected one selected AN7581 target; found $TARGET_COUNT"; exit 1; fi
+          if grep -qx 'CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y' .config; then echo '[OK] XG-040G-MD UBI target'; else echo '::error::XG-040G-MD UBI target missing'; exit 1; fi
+          if grep -qx 'CONFIG_PACKAGE_kmod-nft-offload=y' .config; then echo '[OK] kmod-nft-offload'; else echo '::error::kmod-nft-offload missing'; exit 1; fi
+          if grep -qx 'CONFIG_PACKAGE_kmod-nf-flow=y' .config; then echo '[OK] kmod-nf-flow'; else echo '::error::kmod-nf-flow missing'; exit 1; fi
 
       - name: Download package sources
         run: make download -j"$(nproc)"
