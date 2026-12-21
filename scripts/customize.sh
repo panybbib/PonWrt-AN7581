@@ -176,22 +176,52 @@ PY
     fi
 fi
 
-# 6.4 修复 openwrt/video Qt5 Kconfig choice 的反向依赖循环
+# 6.4 修复 openwrt/video Qt5 Kconfig 的反向依赖循环
+# qt5base-gui 的 linuxfb 平台插件会 select qt5base-gui；DRM/OpenGL 选项
+# 再 depends on qt5base-gui 会形成 select -> depends 的递归依赖。
 QT5_CONFIG_IN="./feeds/video/frameworks/qt5/qt5base/Config.in"
 if [ -f "$QT5_CONFIG_IN" ]; then
     python3 - "$QT5_CONFIG_IN" <<'PY'
 import sys
 from pathlib import Path
+
 p = Path(sys.argv[1])
 s = p.read_text(encoding="utf-8")
-choice = 'choice\n    prompt "Which OpenGL variant to use"\n    default BUILD_qt5base-gui_OPENGL_NONE\n    depends on PACKAGE_qt5base-gui\n'
-fixed = 'choice\n    prompt "Which OpenGL variant to use"\n    default BUILD_qt5base-gui_OPENGL_NONE\n'
+
+# DRM bool option: remove only the package guard that participates in the
+# linuxfb -> qt5base-gui select cycle. Keep its type and default unchanged.
+drm = '''config BUILD_qt5base-gui_DRM
+    bool "Include DRM support"
+    depends on PACKAGE_qt5base-gui
+    default y
+'''
+drm_fixed = '''config BUILD_qt5base-gui_DRM
+    bool "Include DRM support"
+    default y
+'''
+if drm in s:
+    s = s.replace(drm, drm_fixed, 1)
+elif drm_fixed not in s:
+    raise SystemExit("Error: unexpected Qt5 DRM option layout; refusing unsafe Kconfig edit")
+
+# OpenGL choice: remove its package guard to avoid the same recursive
+# dependency pattern while preserving the choice and its default.
+choice = '''choice
+    prompt "Which OpenGL variant to use"
+    default BUILD_qt5base-gui_OPENGL_NONE
+    depends on PACKAGE_qt5base-gui
+'''
+choice_fixed = '''choice
+    prompt "Which OpenGL variant to use"
+    default BUILD_qt5base-gui_OPENGL_NONE
+'''
 if choice in s:
-    p.write_text(s.replace(choice, fixed, 1), encoding="utf-8")
-elif fixed in s:
-    print("[OK] Qt5 OpenGL choice dependency already corrected")
-else:
-    raise SystemExit("Error: unexpected qt5base Config.in layout; refusing unsafe Kconfig edit")
+    s = s.replace(choice, choice_fixed, 1)
+elif choice_fixed not in s:
+    raise SystemExit("Error: unexpected Qt5 OpenGL choice layout; refusing unsafe Kconfig edit")
+
+p.write_text(s, encoding="utf-8")
+print("[OK] Qt5 DRM and OpenGL recursive dependency guards corrected")
 PY
 fi
 
