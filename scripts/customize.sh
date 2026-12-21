@@ -176,6 +176,25 @@ PY
     fi
 fi
 
+# 6.4 修复 openwrt/video Qt5 Kconfig choice 的反向依赖循环
+QT5_CONFIG_IN="./feeds/video/frameworks/qt5/qt5base/Config.in"
+if [ -f "$QT5_CONFIG_IN" ]; then
+    python3 - "$QT5_CONFIG_IN" <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text(encoding="utf-8")
+choice = 'choice\n    prompt "Which OpenGL variant to use"\n    default BUILD_qt5base-gui_OPENGL_NONE\n    depends on PACKAGE_qt5base-gui\n'
+fixed = 'choice\n    prompt "Which OpenGL variant to use"\n    default BUILD_qt5base-gui_OPENGL_NONE\n'
+if choice in s:
+    p.write_text(s.replace(choice, fixed, 1), encoding="utf-8")
+elif fixed in s:
+    print("[OK] Qt5 OpenGL choice dependency already corrected")
+else:
+    raise SystemExit("Error: unexpected qt5base Config.in layout; refusing unsafe Kconfig edit")
+PY
+fi
+
 # 7. 规避 Airoha 架构下非必要 feed 循环依赖 (如无用的 squeezelite 音频)
 if [ -L "./package/feeds/packages/squeezelite" ]; then
     rm -f "./package/feeds/packages/squeezelite"
