@@ -52,7 +52,7 @@ if [ -n "$PON_JSON" ]; then
 	fi
 fi
 
-[ -n "$cpu_temp" ] || cpu_temp="--"
+[ -n "$cpu_temp" ] || cpu_temp="--°C"
 [ -n "$pon_temp" ] || pon_temp="--"
 
 out="CPU: ${cpu_temp}, PON: ${pon_temp}°C"
