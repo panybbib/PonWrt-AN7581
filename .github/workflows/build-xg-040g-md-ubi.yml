@@ -190,8 +190,17 @@ jobs:
             --manifest "$MANIFEST" \
             --package-dir bin/packages \
             --output-dir output
-          echo "=== Package size report preview ==="
-          sed -n '1,25p' output/package-sizes.txt
+          echo "=== Full package size report ==="
+          cat output/package-sizes.txt
+          {
+            echo "## Firmware package size report"
+            echo
+            echo "The report lists each manifest package as package name, version, APK archive size, and installed size."
+            echo
+            cat output/package-sizes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "=== CSV package size report ==="
+          sed -n '1,15p' output/package-sizes.csv
 
       - name: Upload Firmware Artifacts
         uses: actions/upload-artifact@v4
