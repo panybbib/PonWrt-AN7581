@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# PonWrt-ZN504 Custom Package & Architecture Integration Script
+# PonWrt Custom Package & Architecture Integration Script
 # Integrates:
 # - QWRT Recommended: Airoha PPE / EIP-93, CPUFreq, RAMFree, Diskman, TTYD, FileTransfer
 # - QWRT Optional: Samba4, GecoosAC, WOL Ultra
@@ -9,7 +9,7 @@ set -euo pipefail
 # - LeoooChen Essence: Line-rate PPPoE / XG-PON offload & High Throughput Buffers
 # - Honk eBPF: Zero-copy transparent proxy (Tailscale core removed; runtime dependencies retained)
 
-echo "=== [PonWrt-ZN504] Preparing build dependencies and custom packages ==="
+echo "=== [PonWrt] Preparing build dependencies and custom packages ==="
 
 # 1. 确保 luci-app-airoha-npu (NPU/PPE SoC 状态监控) 处于可用状态
 if [ ! -d "./package/luci-app-airoha-npu" ]; then
