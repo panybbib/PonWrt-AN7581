@@ -187,10 +187,17 @@ jobs:
           MANIFEST=$(find output -maxdepth 1 -type f -name '*.manifest' -print -quit)
           test -n "$MANIFEST"
           test -d bin/packages
+          TARGET_PACKAGE_DIR="bin/targets/airoha/an7581/packages"
+          test -d "$TARGET_PACKAGE_DIR" || {
+            echo "::error::Target APK directory is missing: $TARGET_PACKAGE_DIR"
+            exit 1
+          }
           python3 scripts/report-package-sizes.py \
             --manifest "$MANIFEST" \
             --package-dir bin/packages \
-            --output-dir output
+            --package-dir "$TARGET_PACKAGE_DIR" \
+            --output-dir output \
+            --fail-on-missing
           echo "=== Full package size report ==="
           cat output/package-sizes.txt
           {
