@@ -27,6 +27,7 @@ env:
 jobs:
   build:
     name: Build Nokia XG-040G-MD UBI (XG-040G-MD-Sync)
+    if: github.ref == 'refs/heads/XG-040G-MD-Sync'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     permissions:
@@ -207,7 +208,7 @@ jobs:
   cache-rollover:
     name: Roll build cache generations
     needs: build
-    if: always() && needs.build.result == 'success' && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'
+    if: github.ref == 'refs/heads/XG-040G-MD-Sync' && always() && needs.build.result == 'success' && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'
     runs-on: ubuntu-24.04
     permissions:
       actions: write
