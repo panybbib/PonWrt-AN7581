@@ -43,7 +43,7 @@ define Build/at91-sdcard
 	$(AT91_SD_BOOT_PARTSIZE) \
 	$(CONFIG_TARGET_ROOTFS_PARTSIZE)
 
-  libdeflate-gzip -12 -n -c $@.img > $@
+  gzip -nc9 $@.img > $@
 
   rm -f $@.img $@.boot $@-uboot.env $@-uboot-env.txt)
 endef

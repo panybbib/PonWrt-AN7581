@@ -14,6 +14,7 @@
 #include <linux/property.h>
 #include <linux/i2c.h>
 #include <linux/mutex.h>
+#include <linux/version.h>
 
 #define GCA230718_MAX_LEDS (4u)
 

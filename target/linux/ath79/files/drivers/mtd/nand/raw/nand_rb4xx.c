@@ -18,6 +18,7 @@
 #include <linux/mtd/rawnand.h>
 #include <linux/gpio/consumer.h>
 #include <linux/module.h>
+#include <linux/version.h>
 
 #include <mfd/rb4xx-cpld.h>
 

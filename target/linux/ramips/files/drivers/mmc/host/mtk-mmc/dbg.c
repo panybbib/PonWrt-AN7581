@@ -33,6 +33,7 @@
  * applicable license agreements with MediaTek Inc.
  */
 
+#include <linux/version.h>
 #include <linux/kernel.h>
 #include <linux/sched.h>
 #include <linux/kthread.h>

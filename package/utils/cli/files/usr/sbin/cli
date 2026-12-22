@@ -734,9 +734,10 @@ while (length(ARGV) > 0) {
 
 if (script_mode) {
 	el.close();
-	let line;
-	while ((line = stdin.read("line")) != null)
+	while (!stdin.error()) {
+		let line = stdin.read("line");
 		line_cb(line);
+	}
 	exit(0);
 }
 

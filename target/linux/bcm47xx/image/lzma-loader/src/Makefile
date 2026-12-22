@@ -43,7 +43,7 @@ dep:
 install:
 
 loader.gz: loader
-	libdeflate-gzip -12 -n -c $< > $@
+	gzip -nc9 $< > $@
 
 loader.elf: loader.o
 	cp $< $@

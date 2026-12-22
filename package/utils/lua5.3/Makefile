@@ -32,7 +32,7 @@ define Package/lua5.3/Default
   CATEGORY:=Languages
   TITLE:=Lua programming language (version 5.3)
   URL:=https://www.lua.org/
-  MAINTAINER:=
+  MAINTAINER:=Jo-Philipp Wich <jo@mein.io>
 endef
 
 define Package/lua5.3/Default/description

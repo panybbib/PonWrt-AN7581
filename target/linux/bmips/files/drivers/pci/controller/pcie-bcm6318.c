@@ -20,6 +20,7 @@
 #include <linux/platform_device.h>
 #include <linux/reset.h>
 #include <linux/types.h>
+#include <linux/version.h>
 #include <linux/vmalloc.h>
 
 #include "../pci.h"
@@ -298,6 +299,7 @@ static void bcm6318_pcie_setup(struct bcm6318_pcie *priv)
 		     priv->base + PCIE_EXT_CFG_INDEX_REG);
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,14,0)
 /* Kernel 6.14 no longer has this exported in drivers/pci/of.c. Hack it back in. */
 static int bcm6318_of_pci_parse_bus_range(struct device_node *node, struct resource *res)
 {
@@ -316,6 +318,7 @@ static int bcm6318_of_pci_parse_bus_range(struct device_node *node, struct resou
 
 	return 0;
 }
+#endif
 
 static int bcm6318_pcie_probe(struct platform_device *pdev)
 {
@@ -389,7 +392,11 @@ static int bcm6318_pcie_probe(struct platform_device *pdev)
 	if (!bcm6318_pcie_mem_resource.start)
 		return -EINVAL;
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(6,14,0)
+	of_pci_parse_bus_range(np, &bcm6318_pcie_busn_resource);
+#else
 	bcm6318_of_pci_parse_bus_range(np, &bcm6318_pcie_busn_resource);
+#endif
 	pci_add_resource(&resources, &bcm6318_pcie_busn_resource);
 
 	bcm6318_pcie_reset(priv);

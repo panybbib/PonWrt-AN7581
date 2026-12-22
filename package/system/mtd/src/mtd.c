@@ -873,7 +873,6 @@ static void do_reboot(void)
 int main (int argc, char **argv)
 {
 	int ch, i, boot, imagefd = 0, force, unlocked;
-	int ret = 0;
 	char *erase[MAX_ARGS], *device = NULL;
 	char *fis_layout = NULL;
 	size_t offset = 0, data_size = 0, part_offset = 0, dump_len = 0;
@@ -1079,7 +1078,7 @@ int main (int argc, char **argv)
 				mtd_unlock(device);
 			break;
 		case CMD_VERIFY:
-			ret = mtd_verify(device, imagefile);
+			mtd_verify(device, imagefile);
 			break;
 		case CMD_DUMP:
 			mtd_dump(device, offset, dump_len);
@@ -1128,5 +1127,5 @@ int main (int argc, char **argv)
 	if (boot)
 		do_reboot();
 
-	return ret ? EXIT_FAILURE : EXIT_SUCCESS;
+	return 0;
 }

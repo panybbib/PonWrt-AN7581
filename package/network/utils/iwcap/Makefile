@@ -17,7 +17,7 @@ define Package/iwcap
   SECTION:=utils
   CATEGORY:=Utilities
   TITLE:=Simple radiotap capture utility
-  MAINTAINER:=
+  MAINTAINER:=Jo-Philipp Wich <jo@mein.io>
 endef
 
 define Package/iwcap/description

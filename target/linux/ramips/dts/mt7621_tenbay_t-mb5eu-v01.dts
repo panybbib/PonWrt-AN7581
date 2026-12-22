@@ -182,6 +182,7 @@
 			partition@30000 {
 				label = "u-boot-env";
 				reg = <0x30000 0x10000>;
+				read-only;
 			};
 
 			partition@40000 {
@@ -213,7 +214,7 @@
 			};
 
 			partition@90000 {
-				compatible = "denx,uimage";
+				compatible = "denx,fit";
 				label = "firmware";
 				reg = <0x90000 0xf70000>;
 			};

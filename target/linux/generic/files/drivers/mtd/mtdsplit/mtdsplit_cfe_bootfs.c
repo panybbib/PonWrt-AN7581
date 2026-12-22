@@ -31,13 +31,9 @@ static int mtdsplit_cfe_bootfs_parse(struct mtd_info *mtd,
 	size_t offset;
 	int err;
 
-	/*
-	 * Only the active slot is "firmware".  -ENOENT tells
-	 * add_mtd_partitions() that this parser has nothing to split for
-	 * "backup", so it skips it instead of deleting every partition.
-	 */
+	/* Don't parse backup partitions */
 	if (strcmp(mtd->name, "firmware"))
-		return -ENOENT;
+		return -EINVAL;
 
 	/* Find the end of JFFS2 bootfs partition */
 	offset = 0;

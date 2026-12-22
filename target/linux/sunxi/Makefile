@@ -27,5 +27,6 @@ include $(INCLUDE_DIR)/target.mk
 
 DEFAULT_PACKAGES += uboot-envtools
 DEFAULT_PACKAGES += mkf2fs automount cpufreq
+DEFAULT_PACKAGES += video-support
 
 $(eval $(call BuildTarget))

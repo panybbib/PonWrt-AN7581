@@ -219,7 +219,7 @@ define Device/sercomm_dxx
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
   IMAGE/factory.img := append-ubi | check-size | \
 	sercomm-part-tag rootfs | sercomm-prepend-tagged-kernel kernel | \
-	libdeflate-gzip | sercomm-payload | sercomm-crypto
+	gzip | sercomm-payload | sercomm-crypto
 endef
 
 define Device/sercomm_s1500

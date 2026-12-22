@@ -513,7 +513,7 @@ define KernelPackage/phy-marvell
    KCONFIG:=CONFIG_MARVELL_PHY
    DEPENDS:=+kmod-libphy
    FILES:=$(LINUX_DIR)/drivers/net/phy/marvell.ko
-   AUTOLOAD:=$(call AutoLoad,18,marvell,1)
+   AUTOLOAD:=$(call AutoLoad,18,marvell)
 endef
 
 define KernelPackage/phy-marvell/description
@@ -1786,7 +1786,6 @@ define KernelPackage/dummy
   KCONFIG:=CONFIG_DUMMY
   FILES:=$(LINUX_DIR)/drivers/net/dummy.ko
   AUTOLOAD:=$(call AutoLoad,34,dummy)
-  MODPARAMS.dummy:=numdummies=0
 endef
 
 define KernelPackage/dummy/description

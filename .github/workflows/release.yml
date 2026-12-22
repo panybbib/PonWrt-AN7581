@@ -61,9 +61,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dl
-          key: ponwrt-dl-airoha-${{ hashFiles('feeds.conf.default', 'configs/*.config') }}
+          key: ponwrt-dl-${{ matrix.target }}-${{ hashFiles('feeds.conf.default', 'configs/*.config') }}
           restore-keys: |
-            ponwrt-dl-airoha-
+            ponwrt-dl-${{ matrix.target }}-
 
       - name: Install feeds
         run: |
@@ -86,21 +86,12 @@ jobs:
 
       - name: Configure ${{ matrix.target }}
         run: |
-          printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' > .config.ci
-          ./scripts/kconfig.pl + + \
+          ./scripts/kconfig.pl + \
             "configs/${{ matrix.target }}.config" \
-            configs/release.config .config.ci > .config
+            configs/release.config > .config
           make defconfig
           test "$(grep -c '^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_[^=]*=y$' .config)" -eq 1
           grep -qx 'CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y' .config
-
-      - name: Cache compiler output
-        uses: actions/cache@v4
-        with:
-          path: .ccache
-          key: ponwrt-ccache-${{ matrix.target }}-${{ github.sha }}
-          restore-keys: |
-            ponwrt-ccache-${{ matrix.target }}-
 
       - name: Download sources
         run: make download -j"$(nproc)"

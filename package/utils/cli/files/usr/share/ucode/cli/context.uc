@@ -151,8 +151,7 @@ function prepare_default(e, ctx, spec, argv, named_args)
 	try {
 		spec.default = call(spec.default, e, ctx.model.scope, ctx, argv, named_args, spec);
 	} catch (e) {
-		ctx.model.exception(e);
-		spec.default = null;
+		model.exception(e);
 	}
 }
 
@@ -273,13 +272,7 @@ function context_select(args, completion)
 	return ctx;
 }
 
-function param_available(ctx, spec, argv, named_args)
-{
-	return type(spec.available) != "function" ||
-	       call(spec.available, spec, ctx.model.scope, ctx, argv, named_args);
-}
-
-function complete_named_params(ctx, entry, obj, name, argv, named_params, defaults)
+function complete_named_params(ctx, entry, obj, name, argv, named_params)
 {
 	let data = [];
 	let empty = "";
@@ -289,6 +282,8 @@ function complete_named_params(ctx, entry, obj, name, argv, named_params, defaul
 		name = substr(name, 1);
 	}
 
+	let defaults = {};
+	callctx.new(ctx.model, ctx).apply_defaults(obj, defaults);
 	for (let cur_name in sort(keys(obj))) {
 		let val = obj[cur_name];
 
@@ -301,7 +296,8 @@ function complete_named_params(ctx, entry, obj, name, argv, named_params, defaul
 		if (!val.multiple && named_params[cur_name] != null)
 			continue;
 
-		if (!param_available(ctx, val, argv, { ...defaults, ...named_params }))
+		if (type(val.available) == "function" &&
+		    !call(val.available, val, ctx.model.scope, ctx, argv, named_params))
 			continue;
 
 		val = {
@@ -354,7 +350,10 @@ function complete_arg_list(e, ctx, arg_info, args, base_args, named_args)
 {
 	let cur_idx = length(args) - 1;
 	let cur = arg_info[cur_idx];
-	let val = args[cur_idx];
+	let val;
+
+	for (let i = 0; i <= cur_idx; i++)
+		val = shift(args);
 
 	let ret = complete_param(e, ctx, cur, val, base_args, named_args);
 	if (!cur.prefix_separator)
@@ -388,7 +387,7 @@ function complete_arg_list(e, ctx, arg_info, args, base_args, named_args)
 	return ret;
 }
 
-function handle_empty_param(ctx, entry, spec, name, argv, named_args, defaults)
+function handle_empty_param(entry, spec, name, argv, named_args)
 {
 	if (substr(name, 0, 1) != "-")
 		return;
@@ -402,12 +401,9 @@ function handle_empty_param(ctx, entry, spec, name, argv, named_args, defaults)
 	    !(cur.allow_empty ?? entry.allow_empty))
 		return;
 
-	if (!param_available(ctx, cur, argv, { ...defaults, ...named_args }))
-		return;
-
 	if (cur.required) {
 		cur = { ...cur };
-		prepare_default(entry, ctx, cur, argv, named_args);
+		prepare_default(e, ctx, cur, argv, named_args, cur);
 		named_args[name] = cur.default;
 	} else {
 		named_args[name] = null;
@@ -433,18 +429,16 @@ function default_complete(ctx, args)
 	for (let i = 0; i < num_args; i++)
 		shift(args);
 
-	let defaults = {};
-	callctx.new(ctx.model, ctx).apply_defaults(spec, defaults);
 	while (length(args) > 0) {
 		let name = args[0];
 
 		if (length(args) == 1)
-			return complete_named_params(ctx, this, spec, name, base_args, named_args, defaults);
+			return complete_named_params(ctx, this, spec, name, base_args, named_args);
 
 		shift(args);
 		let cur = spec[name];
 		if (!cur) {
-			if (handle_empty_param(ctx, this, spec, name, base_args, named_args, defaults))
+			if (handle_empty_param(this, spec, name, base_args, named_args))
 				continue;
 			return;
 		}
@@ -465,8 +459,8 @@ function default_complete(ctx, args)
 			named_args[name] = shift(args);
 			val = [ named_args[name] ];
 		} else {
-			let num_args = min(length(cur_spec), length(args));
-			val = [];
+			let num_args = length(cur_spec);
+			let val = [];
 			for (let i = 0; i < num_args; i++)
 				push(val, shift(args));
 			named_args[name] = val;
@@ -603,16 +597,17 @@ function context_call(args)
 		let name = shift(args);
 		let cur = spec[name];
 		try {
-			if (cur && !param_available(ctx, cur, argv, { ...defaults, ...named_args }))
-				cur = null;
-			if (!cur && handle_empty_param(ctx, entry, spec, name, argv, named_args, defaults))
-				continue;
+			if (cur && type(cur.available) == "function" &&
+				!call(cur.available, cur, ctx.model.scope, ctx, argv, { ...defaults, ...named_args }))
+					cur = null;
 		} catch (e) {
 			ctx.model.exception(e);
 			continue;
 		}
 
 		if (!cur) {
+			if (handle_empty_param(entry, spec, name, argv, named_args))
+				continue;
 			ctx.invalid_argument("Invalid argument: %s", name);
 			return ctx.result;
 		}
@@ -653,7 +648,8 @@ function context_call(args)
 			continue;
 
 		try {
-			if (!param_available(ctx, arg, argv, named_args))
+			if (type(arg.available) == "function" &&
+				!call(arg.available, arg, ctx.model.scope, ctx, argv, named_args))
 				continue;
 		} catch (e) {
 			ctx.model.exception(e);

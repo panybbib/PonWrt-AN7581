@@ -69,16 +69,6 @@ static inline int has_feature(const char *feat)
 	if (!strcmp(feat, "dpp-map"))
 		return 1;
 #endif
-#ifdef CONFIG_INTERWORKING
-	if (!strcmp(feat, "interworking"))
-		return 1;
-#endif
-#ifdef CONFIG_ROBUST_AV
-	if (!strcmp(feat, "robust-av"))
-		return 1;
-	if (!strcmp(feat, "robust-av-scs"))
-		return 1;
-#endif
 	return 0;
 }
 

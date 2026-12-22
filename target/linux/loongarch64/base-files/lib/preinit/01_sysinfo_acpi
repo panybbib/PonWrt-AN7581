@@ -38,9 +38,7 @@ do_sysinfo_loongarch64() {
 		esac
 	done
 
-	# LoongArch always unflattens a device tree, an empty root on ACPI
-	# systems, so only defer to 02_sysinfo if it has a compatible
-	[ -e "/sys/firmware/devicetree/base/compatible" ] && return
+	[ -d "/sys/firmware/devicetree/base" ] && return
 
 	[ -n "$vendor" -a -n "$product" ] || return
 
