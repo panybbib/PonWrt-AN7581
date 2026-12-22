@@ -3,7 +3,7 @@ name: Build XG-040G-MD-Sync
 on:
   workflow_dispatch:
     inputs:
-      cache_mode:
+      编译缓存模式:
         description: '编译缓存模式 (使用缓存 / 重新编译 / 不使用缓存)'
         required: false
         default: '使用缓存'
@@ -94,7 +94,7 @@ jobs:
 
       - name: Restore Build Cache
         id: cache-restore
-        if: (github.event.inputs.cache_mode || '使用缓存') != '不使用缓存'
+        if: (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -106,7 +106,7 @@ jobs:
             ${{ env.BUILD_CACHE_PREFIX }}-
 
       - name: Prepare Restored Build Cache
-        if: (github.event.inputs.cache_mode || '使用缓存') != '不使用缓存' && steps.cache-restore.outputs.cache-matched-key != ''
+        if: (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存' && steps.cache-restore.outputs.cache-matched-key != ''
         run: |
           find ./staging_dir -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
             find "$DIR" -type f -exec touch {} +
@@ -122,7 +122,7 @@ jobs:
             configs/release.config > .config
           sed -i '/^CONFIG_KERNEL_DEBUG_INFO_REDUCED=/d' .config
           printf 'CONFIG_KERNEL_DEBUG_INFO=y\n# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set\nCONFIG_KERNEL_DEBUG_INFO_BTF=y\nCONFIG_KERNEL_DEBUG_INFO_BTF_MODULES=y\nCONFIG_KERNEL_MODULE_ALLOW_BTF_MISMATCH=y\nCONFIG_KERNEL_KPROBES=y\nCONFIG_KERNEL_BPF_EVENTS=y\n' >> .config
-          if [ "${{ github.event.inputs.cache_mode || '使用缓存' }}" != "不使用缓存" ]; then
+          if [ "${{ github.event.inputs['编译缓存模式'] || '使用缓存' }}" != "不使用缓存" ]; then
             sed -i '/^CONFIG_DEVEL=/d; /^CONFIG_CCACHE=/d' .config
             printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           fi
@@ -140,7 +140,7 @@ jobs:
         run: make download -j"$(nproc)"
 
       - name: Clear ccache for full recompile
-        if: github.event.inputs.cache_mode == '重新编译'
+        if: github.event.inputs['编译缓存模式'] == '重新编译'
         run: |
           [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -C || true
           echo "ccache cleared: toolchain cache kept, object cache dropped"
@@ -168,7 +168,7 @@ jobs:
           make -j"$(nproc)" || make -j1 V=s
 
       - name: Save Build Cache
-        if: success() && (github.event.inputs.cache_mode || '使用缓存') != '不使用缓存' && steps.cache-restore.outputs.cache-hit != 'true'
+        if: success() && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存' && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
@@ -178,7 +178,7 @@ jobs:
           key: ${{ steps.cache-meta.outputs.key }}
 
       - name: Show compiler cache statistics
-        if: always() && (github.event.inputs.cache_mode || '使用缓存') != '不使用缓存'
+        if: always() && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'
         run: |
           [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -s || true
 
@@ -207,7 +207,7 @@ jobs:
   cache-rollover:
     name: Roll build cache generations
     needs: build
-    if: always() && needs.build.result == 'success' && (github.event.inputs.cache_mode || '使用缓存') != '不使用缓存'
+    if: always() && needs.build.result == 'success' && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'
     runs-on: ubuntu-24.04
     permissions:
       actions: write
