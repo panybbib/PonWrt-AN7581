@@ -1,51 +1,34 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: PonWrt Maintainer <noreply@ponwrt.local>
-Date: Thu, 3 Dec 2026 18:15:00 +0800
+Date: Wed, 23 Dec 2026 08:00:00 +0800
 Subject: [PATCH] firewall4: exclude L3 TUN devices from flowtable
 
-Exclude L3 TUN interfaces (sysfs ARP type 65534 / ARPHRD_NONE such as
-tailscale0) from fw4 flowtable offload device resolution so hardware
-offloading does not register unsupported virtual TUN devices.
+Filter ARPHRD_NONE (type 65534) interfaces from the resolved flowtable
+device list. Apply the filter after resolving physical/lower devices and
+explicit zone devices, so both software and hardware flowtables use the
+same supported device set.
 
 --- a/root/usr/share/ucode/fw4.uc
 +++ b/root/usr/share/ucode/fw4.uc
-@@ -524,6 +524,17 @@ function nft_try_fullcone() {
- 	return ok;
+@@ -430,6 +430,13 @@ function nft_try_hw_offload(devices) {
+ 
+ 	return (rc == 0);
  }
  
 +function is_l3_tun_device(dev) {
-+	let fd = fs.open(`/sys/class/net/${dev}/type`, "r");
-+	if (!fd)
-+		return false;
++	let devtype = fs.readfile(`/sys/class/net/${dev}/type`);
 +
-+	let dev_type = trim(fd.read("all"));
-+	fd.close();
-+
-+	return (dev_type == "65534");
++	return devtype != null && trim(devtype) == "65534";
 +}
 +
- function nft_try_masq_fullcone() {
- 	let nft_test =
- 		'add table inet fw4-masq-fullcone-test; ' +
-@@ -575,8 +586,11 @@ return {
- 		if (!devices)
- 			return null;
  
--		devices = sort(uniq(devices));
-+		devices = filter(sort(uniq(devices)), dev => !is_l3_tun_device(dev));
+ return {
+ 	read_kernel_version: function() {
+@@ -595,6 +602,7 @@ resolve_offload_devices: function() {
+ 						: use_prefix ? [ device.device ] : []));
  
-+		if (!length(devices))
-+			return null;
-+
- 		if (!nft_try_hw_offload(devices)) {
- 			this.warn('Hardware flow offloading unavailable, falling back to software offloading');
- 			this.state.defaults.flow_offloading_hw = false;
-@@ -598,7 +612,7 @@ return {
+ 		devices = sort(uniq(devices));
++		devices = filter(devices, dev => !is_l3_tun_device(dev));
  
- 			for (let zone in this.zones())
- 				for (let device in zone.related_physdevs)
--					if (fs.access(`/sys/class/net/${device}`))
-+					if (fs.access(`/sys/class/net/${device}`) && !is_l3_tun_device(device))
- 						push(devices, device);
- 
- 			devices = sort(uniq(devices));
+ 		// the same devices serve a hardware flowtable: the software path
+ 		// takes the flows the hardware does not
