@@ -197,6 +197,7 @@ jobs:
             --package-dir bin/packages \
             --package-dir "$TARGET_PACKAGE_DIR" \
             --output-dir output \
+            --apk-bin staging_dir/host/bin/apk \
             --fail-on-missing
           echo "=== Full package size report ==="
           cat output/package-sizes.txt
