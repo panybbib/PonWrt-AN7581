@@ -29,14 +29,11 @@ Adapted for Linux 6.18 PonWrt patch stack.
  	unsigned long cookie;
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -10,6 +10,7 @@
- #include <linux/of_platform.h>
- #include <linux/platform_device.h>
- #include <linux/rhashtable.h>
-+#include <net/dst_metadata.h>
+@@ -15,2 +15,3 @@
  #include <net/ipv6.h>
++#include <net/dst_metadata.h>
  #include <net/pkt_cls.h>
- #include <net/route.h>
+
 @@ -1224,6 +1225,59 @@ commit:
  	return 0;
  }
