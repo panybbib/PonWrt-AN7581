@@ -1,42 +1,64 @@
 #!/usr/bin/env python3
-"""Report real APK archive and installed sizes for every firmware manifest entry.
+"""Report APK archive and installed sizes for every firmware manifest entry.
 
-OpenWrt/ImmortalWrt stores APKs in both bin/packages (feed packages) and
-bin/targets/<target>/<subtarget>/packages (target packages). Search all supplied
-roots and parse the exact .PKGINFO member from the APK tar archive.
+OpenWrt's APK v3 files use the ADB binary format, not tar archives. Read their
+metadata with the version-matched host apk tool (apk adbdump --format json).
 """
 from __future__ import annotations
 
 import argparse
 import csv
-import re
+import json
+import shutil
+import subprocess
 import sys
-import tarfile
 from pathlib import Path
+from typing import Any
 
 
-def parse_pkginfo(apk: Path) -> dict[str, str]:
+def find_package_record(value: Any) -> dict[str, Any] | None:
+    """Find the ADB info record in adbdump JSON, independent of wrapper shape."""
+    if isinstance(value, dict):
+        if "name" in value and "version" in value:
+            return value
+        for child in value.values():
+            found = find_package_record(child)
+            if found is not None:
+                return found
+    elif isinstance(value, list):
+        for child in value:
+            found = find_package_record(child)
+            if found is not None:
+                return found
+    return None
+
+
+def parse_apkinfo(apk_bin: Path, apk: Path) -> dict[str, str]:
     try:
-        with tarfile.open(apk, mode="r:*") as archive:
-            member = next(
-                (m for m in archive.getmembers()
-                 if m.name.removeprefix("./") == ".PKGINFO"),
-                None,
-            )
-            if member is None:
-                return {}
-            stream = archive.extractfile(member)
-            if stream is None:
-                return {}
-            content = stream.read().decode("utf-8", errors="replace")
-    except (tarfile.TarError, OSError, EOFError):
+        result = subprocess.run(
+            [str(apk_bin), "adbdump", "--format", "json", str(apk)],
+            check=True, capture_output=True, text=True,
+        )
+        data = json.loads(result.stdout)
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        detail = getattr(exc, "stderr", "") or str(exc)
+        print(f"WARNING: cannot read APK metadata: {apk}: {detail.strip()}", file=sys.stderr)
         return {}
 
+    record = find_package_record(data)
+    if record is None:
+        print(f"WARNING: no name/version record in APK metadata: {apk}", file=sys.stderr)
+        return {}
+    name = record.get("name")
+    version = record.get("version")
+    installed_size = record.get("installed-size", record.get("installed_size"))
     fields: dict[str, str] = {}
-    for line in content.splitlines():
-        match = re.match(r"^(pkgname|pkgver|size)\s*=\s*(.*?)\s*$", line)
-        if match:
-            fields[match.group(1)] = match.group(2)
+    if name is not None:
+        fields["name"] = str(name)
+    if version is not None:
+        fields["version"] = str(version)
+    if installed_size is not None:
+        fields["installed-size"] = str(installed_size)
     return fields
 
 
@@ -74,10 +96,23 @@ def main() -> int:
     )
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument(
+        "--apk-bin", type=Path, default=Path("staging_dir/host/bin/apk"),
+        help="version-matched OpenWrt host apk executable",
+    )
+    parser.add_argument(
         "--fail-on-missing", action="store_true",
         help="return non-zero if any manifest package has no matching APK",
     )
     args = parser.parse_args()
+
+    apk_bin = args.apk_bin
+    if not apk_bin.is_file() or not apk_bin.exists():
+        located = shutil.which(str(args.apk_bin))
+        if not located:
+            raise SystemExit(f"ERROR: apk executable not found: {args.apk_bin}")
+        apk_bin = Path(located)
+    if not apk_bin.is_file():
+        raise SystemExit(f"ERROR: apk executable is not a file: {apk_bin}")
 
     manifest_packages = read_manifest(args.manifest)
     roots = [root for root in args.package_dir if root.is_dir()]
@@ -86,16 +121,19 @@ def main() -> int:
 
     index: dict[tuple[str, str], list[tuple[Path, int | None]]] = {}
     apk_count = 0
+    readable_count = 0
     for root in roots:
         for apk in sorted(root.rglob("*.apk")):
             apk_count += 1
-            info = parse_pkginfo(apk)
-            name, version = info.get("pkgname"), info.get("pkgver")
+            info = parse_apkinfo(apk_bin, apk)
+            name, version = info.get("name"), info.get("version")
             if not name or not version:
                 continue
+            readable_count += 1
             installed_size = None
-            if info.get("size", "").isdigit():
-                installed_size = int(info["size"])
+            raw_size = info.get("installed-size", "")
+            if raw_size.isdigit():
+                installed_size = int(raw_size)
             index.setdefault((name, version), []).append((apk, installed_size))
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -110,8 +148,6 @@ def main() -> int:
             continue
         if len(candidates) > 1:
             duplicates.append(f"{name} - {version}: {len(candidates)} APK candidates")
-        # A manifest does not encode architecture. Choose the largest archive
-        # deterministically when feed/target indexes contain the same NEVRA.
         apk, installed_size = max(
             candidates, key=lambda item: (item[0].stat().st_size, str(item[0]))
         )
@@ -119,8 +155,8 @@ def main() -> int:
 
     txt = args.output_dir / "package-sizes.txt"
     with txt.open("w", encoding="utf-8") as out:
-        out.write("软件包名称 - 版本号 - APK文件大小 - 安装后大小\n")
-        out.write("文件大小取实际 APK 字节数；安装后大小取 APK .PKGINFO 的 size 字段。\n\n")
+        out.write("软件包名称 - 版本号 - APK文件大小 - 安装后大小\\n")
+        out.write("APK 文件大小取实际字节数；安装后大小取 ADB 元数据 installed-size 字段。\\n\\n")
         for name, version, archive_size, installed_size, status in rows:
             out.write(
                 f"{name} - {version} - {human_size(archive_size)} - "
@@ -128,18 +164,18 @@ def main() -> int:
             )
             if status != "OK":
                 out.write(f" - {status}")
-            out.write("\n")
+            out.write("\\n")
         out.write(
-            f"\n软件包总数：{len(rows)}；匹配成功：{len(rows) - len(missing)}；"
-            f"未匹配：{len(missing)}\n"
+            f"\\n软件包总数：{len(rows)}；匹配成功：{len(rows) - len(missing)}；"
+            f"未匹配：{len(missing)}\\n"
         )
-        out.write(f"扫描 APK 文件数：{apk_count}\n")
+        out.write(f"扫描 APK 文件数：{apk_count}；成功读取元数据：{readable_count}\\n")
         if missing:
-            out.write("\n未匹配的软件包：\n")
-            out.writelines(f"{item}\n" for item in missing)
+            out.write("\\n未匹配的软件包：\\n")
+            out.writelines(f"{item}\\n" for item in missing)
         if duplicates:
-            out.write("\n存在多个同名同版本 APK 的软件包：\n")
-            out.writelines(f"{item}\n" for item in duplicates)
+            out.write("\\n存在多个同名同版本 APK 的软件包：\\n")
+            out.writelines(f"{item}\\n" for item in duplicates)
 
     csv_path = args.output_dir / "package-sizes.csv"
     with csv_path.open("w", newline="", encoding="utf-8-sig") as stream:
@@ -158,21 +194,23 @@ def main() -> int:
 
     md = args.output_dir / "package-sizes.md"
     with md.open("w", encoding="utf-8") as out:
-        out.write("# 固件软件包大小统计\n\n")
-        out.write("| 软件包名称 | 版本号 | APK 文件大小 | 安装后大小 | 状态 |\n")
-        out.write("|---|---|---:|---:|---|\n")
+        out.write("# 固件软件包大小统计\\n\\n")
+        out.write("| 软件包名称 | 版本号 | APK 文件大小 | 安装后大小 | 状态 |\\n")
+        out.write("|---|---|---:|---:|---|\\n")
         for name, version, archive_size, installed_size, status in rows:
             out.write(
                 f"| {name} | {version} | {human_size(archive_size)} | "
-                f"{human_size(installed_size)} | {status} |\n"
+                f"{human_size(installed_size)} | {status} |\\n"
             )
         out.write(
-            f"\n共 {len(rows)} 个软件包；匹配成功 {len(rows) - len(missing)} 个；"
-            f"未匹配 {len(missing)} 个。扫描 APK 文件 {apk_count} 个。\n"
+            f"\\n共 {len(rows)} 个软件包；匹配成功 {len(rows) - len(missing)} 个；"
+            f"未匹配 {len(missing)} 个。扫描 APK 文件 {apk_count} 个，"
+            f"成功读取元数据 {readable_count} 个。\\n"
         )
 
+    print(f"APK executable: {apk_bin}")
     print(f"APK search roots: {', '.join(str(p) for p in roots)}")
-    print(f"Scanned APK files: {apk_count}")
+    print(f"Scanned APK files: {apk_count}; readable metadata: {readable_count}")
     print(f"Package size report: {txt}")
     print(f"CSV report: {csv_path}")
     print(f"Markdown report: {md}")
@@ -186,7 +224,7 @@ def main() -> int:
     if args.fail_on_missing and missing:
         return 1
     if not index:
-        print("ERROR: no readable .PKGINFO entries found in any APK", file=sys.stderr)
+        print("ERROR: no readable APK metadata found in any APK", file=sys.stderr)
         return 2
     return 0
 
