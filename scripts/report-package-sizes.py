@@ -155,8 +155,8 @@ def main() -> int:
 
     txt = args.output_dir / "package-sizes.txt"
     with txt.open("w", encoding="utf-8") as out:
-        out.write("软件包名称 - 版本号 - APK文件大小 - 安装后大小\\n")
-        out.write("APK 文件大小取实际字节数；安装后大小取 ADB 元数据 installed-size 字段。\\n\\n")
+        out.write("软件包名称 - 版本号 - APK文件大小 - 安装后大小\n")
+        out.write("APK 文件大小取实际字节数；安装后大小取 ADB 元数据 installed-size 字段。\n\n")
         for name, version, archive_size, installed_size, status in rows:
             out.write(
                 f"{name} - {version} - {human_size(archive_size)} - "
@@ -164,18 +164,18 @@ def main() -> int:
             )
             if status != "OK":
                 out.write(f" - {status}")
-            out.write("\\n")
+            out.write("\n")
         out.write(
-            f"\\n软件包总数：{len(rows)}；匹配成功：{len(rows) - len(missing)}；"
-            f"未匹配：{len(missing)}\\n"
+            f"\n软件包总数：{len(rows)}；匹配成功：{len(rows) - len(missing)}；"
+            f"未匹配：{len(missing)}\n"
         )
-        out.write(f"扫描 APK 文件数：{apk_count}；成功读取元数据：{readable_count}\\n")
+        out.write(f"扫描 APK 文件数：{apk_count}；成功读取元数据：{readable_count}\n")
         if missing:
-            out.write("\\n未匹配的软件包：\\n")
-            out.writelines(f"{item}\\n" for item in missing)
+            out.write("\n未匹配的软件包：\n")
+            out.writelines(f"{item}\n" for item in missing)
         if duplicates:
-            out.write("\\n存在多个同名同版本 APK 的软件包：\\n")
-            out.writelines(f"{item}\\n" for item in duplicates)
+            out.write("\n存在多个同名同版本 APK 的软件包：\n")
+            out.writelines(f"{item}\n" for item in duplicates)
 
     csv_path = args.output_dir / "package-sizes.csv"
     with csv_path.open("w", newline="", encoding="utf-8-sig") as stream:
@@ -194,18 +194,18 @@ def main() -> int:
 
     md = args.output_dir / "package-sizes.md"
     with md.open("w", encoding="utf-8") as out:
-        out.write("# 固件软件包大小统计\\n\\n")
-        out.write("| 软件包名称 | 版本号 | APK 文件大小 | 安装后大小 | 状态 |\\n")
-        out.write("|---|---|---:|---:|---|\\n")
+        out.write("# 固件软件包大小统计\n\n")
+        out.write("| 软件包名称 | 版本号 | APK 文件大小 | 安装后大小 | 状态 |\n")
+        out.write("|---|---|---:|---:|---|\n")
         for name, version, archive_size, installed_size, status in rows:
             out.write(
                 f"| {name} | {version} | {human_size(archive_size)} | "
-                f"{human_size(installed_size)} | {status} |\\n"
+                f"{human_size(installed_size)} | {status} |\n"
             )
         out.write(
-            f"\\n共 {len(rows)} 个软件包；匹配成功 {len(rows) - len(missing)} 个；"
+            f"\n共 {len(rows)} 个软件包；匹配成功 {len(rows) - len(missing)} 个；"
             f"未匹配 {len(missing)} 个。扫描 APK 文件 {apk_count} 个，"
-            f"成功读取元数据 {readable_count} 个。\\n"
+            f"成功读取元数据 {readable_count} 个。\n"
         )
 
     print(f"APK executable: {apk_bin}")
