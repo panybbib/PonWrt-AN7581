@@ -10,7 +10,7 @@ same supported device set.
 
 --- a/root/usr/share/ucode/fw4.uc
 +++ b/root/usr/share/ucode/fw4.uc
-@@ -530,6 +530,13 @@ function nft_try_hw_offload(devices) {
+@@ -542,5 +542,11 @@ function nft_try_hw_offload(devices) {
  
  	return (rc == 0);
  }
