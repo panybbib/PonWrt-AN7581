@@ -33,7 +33,7 @@ index d2bf22a..5556bca 100644
  	unsigned int tx_late_error_count;
  	unsigned int tx_resync_count;
  	unsigned int tx_resync_failure_count;
-@@ -328,5 +328,14 @@
+@@ -337,5 +345,14 @@
  #define AIROHA_XPON_FULL_REINIT_PERIOD 5
  
  
@@ -86,7 +86,7 @@ index fb86a12..1cc5310 100644
 +}
 +
  static bool xgpon_stock_bwmap;
-@@ -252,21 +272,0 @@
+@@ -250,21 +268,0 @@
 -static unsigned int rx_mbi_threshold;
 -module_param(rx_mbi_threshold, uint, 0444);
 -MODULE_PARM_DESC(rx_mbi_threshold, "RX MBI overruns per 10 seconds for MAC recovery (0 disables)");
@@ -108,7 +108,7 @@ index fb86a12..1cc5310 100644
 -		               AIROHA_XPON_RESTART_MBI_OVERRUN);
 -}
 -
-@@ -289,9 +309,17 @@ irqreturn_t airoha_xpon_xgpon_irq(struct airoha_xpon *xpon)
+@@ -317,9 +315,17 @@ irqreturn_t airoha_xpon_xgpon_irq(struct airoha_xpon *xpon)
  		                   bwm_check);
  		xpon->stats.mac_error_irq_count++;
  		if (fifo_error & AIROHA_XGPON_FIFO_ERR_RX_MBI_HEADER_OVERRUN)
@@ -128,7 +128,7 @@ index fb86a12..1cc5310 100644
  
  		airoha_xgpon_write(xpon, AIROHA_XGPON_FIFO_ERR_STS, U32_MAX);
  		airoha_xgpon_write(xpon, AIROHA_XGPON_TX_ERR_STS, U32_MAX);
-@@ -345,8 +353,4 @@
+@@ -337,8 +343,4 @@
  			atomic_set(&xpon->tx_resync_pending, 1);
  			mod_delayed_work(system_wq, &xpon->link_work, 0);
  		}
@@ -137,7 +137,7 @@ index fb86a12..1cc5310 100644
 -		    (fifo_error & AIROHA_XGPON_FIFO_ERR_RX_MBI_OVERRUN_MASK))
 -			airoha_xpon_count_mbi_overrun(xpon);
  	}
-@@ -456,6 +484,7 @@ static int airoha_xpon_xgpon_start_control(struct airoha_xpon *xpon)
+@@ -494,6 +496,7 @@ static int airoha_xpon_xgpon_start_control(struct airoha_xpon *xpon)
  	                           AIROHA_XGPON_INT_FIFO_ERROR);
  	xpon->xgpon_irq_enabled = true;
  	xpon->mac_initialized = true;
@@ -145,7 +145,7 @@ index fb86a12..1cc5310 100644
  	xpon->lifecycle = AIROHA_XPON_PROTOCOL_ACTIVATING;
  
  	dev_info(
-@@ -619,6 +648,7 @@ void airoha_xpon_xgpon_stop_rx(struct airoha_xpon *xpon)
+@@ -657,6 +660,7 @@ void airoha_xpon_xgpon_stop_rx(struct airoha_xpon *xpon)
  	xpon->crypto.o4_key_switch_observed = false;
  	xpon->burst_profile_programmed = false;
  	xpon->rx_active = false;
@@ -153,7 +153,7 @@ index fb86a12..1cc5310 100644
  	xpon->lifecycle = AIROHA_XPON_WAIT_OPTICAL_SIGNAL;
  }
  
-@@ -640,6 +670,7 @@ void airoha_xpon_xgpon_restart_mac(struct airoha_xpon *xpon, const char *reason)
+@@ -678,6 +682,7 @@ void airoha_xpon_xgpon_restart_mac(struct airoha_xpon *xpon, const char *reason)
  	xpon->crypto.activation_keys_programmed = false;
  	xpon->crypto.o4_key_switch_observed = false;
  	xpon->burst_profile_programmed = false;
@@ -161,7 +161,7 @@ index fb86a12..1cc5310 100644
  	xpon->lifecycle = AIROHA_XPON_WAIT_LINE_SYNC;
  
  	dev_info(xpon->dev, "XG-PON MAC epoch reset (%s); PHY RX retained\n",
-@@ -747,6 +778,71 @@ static void airoha_xpon_xgpon_advance_xgtc(struct airoha_xpon *xpon,
+@@ -785,6 +790,71 @@ static void airoha_xpon_xgpon_advance_xgtc(struct airoha_xpon *xpon,
  	airoha_xpon_xgpon_recover_no_sync(xpon, delay);
  }
  
@@ -233,7 +233,7 @@ index fb86a12..1cc5310 100644
  void airoha_xpon_xgpon_advance(struct airoha_xpon *xpon, u32 phy_events,
                                 unsigned long *delay)
  {
-@@ -787,5 +883,10 @@ void airoha_xpon_xgpon_advance(struct airoha_xpon *xpon, u32 phy_events,
+@@ -825,5 +895,10 @@ void airoha_xpon_xgpon_advance(struct airoha_xpon *xpon, u32 phy_events,
  		return;
  	}
  
