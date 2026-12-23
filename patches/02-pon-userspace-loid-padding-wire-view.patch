@@ -9,26 +9,8 @@ Collapse the fork-only commits on top of pbs05/openwrt-pon-userspace into a sing
 - airoha-pon-daemons: thread those identity overrides through the OAM and OMCI configuration and fill the 24-byte LOID field through one helper so the reported and transmitted bytes cannot disagree.
 - airoha-ponctl: add /etc/init.d/pon-reopen, a one-shot service that re-opens the line once after boot when the EPON front end comes up dark.
 ---
- airoha-pon-daemons/Makefile                   |   2 +-
- airoha-pon-daemons/src/src/config.rs          |  72 ++++++++++
- airoha-pon-daemons/src/src/oam/config.rs      |  34 +++--
- airoha-pon-daemons/src/src/oam/control.rs     | 110 ++++++++++++++-
- airoha-pon-daemons/src/src/oam/ctc.rs         |  57 ++++++--
- airoha-pon-daemons/src/src/oam/mod.rs         |   2 +
- airoha-pon-daemons/src/src/omci/config.rs     |  29 +++-
- airoha-pon-daemons/src/src/omci/mib.rs        |   5 +-
- airoha-ponctl/Makefile                        |   5 +-
- airoha-ponctl/files/pon-reopen                | 127 ++++++++++++++++++
- airoha-ponctl/files/pon-reopen.init           |  18 +++
- airoha-ponctl/files/pon.config                |  11 ++
- airoha-ponctl/files/pon.init                  |  23 +++-
- luci-app-pon/Makefile                         |   2 +-
- .../luci-static/resources/view/pon/config.js  | 120 ++++++++++++++++-
- .../luci-static/resources/view/pon/status.js  |  23 +++-
- luci-app-pon/po/zh_Hans/pon.po                |  57 ++++++++
- 17 files changed, 659 insertions(+), 38 deletions(-)
- create mode 100644 airoha-ponctl/files/pon-reopen
- create mode 100644 airoha-ponctl/files/pon-reopen.init
+
+10 files changed (Makefile and translation overlays are handled separately)
 
 diff --git a/airoha-pon-daemons/src/src/config.rs b/airoha-pon-daemons/src/src/config.rs
 index 2e8758e..c166a76 100644
