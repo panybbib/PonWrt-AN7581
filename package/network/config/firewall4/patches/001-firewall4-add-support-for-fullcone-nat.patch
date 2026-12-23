@@ -31,7 +31,7 @@ index 48b2440..a7f17f0 100644
  	option forward		REJECT
 +	option flow_offloading	1
 +	option flow_offloading_hw	1
-+	option fullcone		2
++	option fullcone		0
 +	option fullcone6	0
  
  config zone
