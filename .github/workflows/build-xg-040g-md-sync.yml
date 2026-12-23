@@ -266,8 +266,10 @@ jobs:
           if grep -qx 'CONFIG_PACKAGE_kmod-nft-offload=y' .config; then echo '[OK] kmod-nft-offload'; else echo '::error::kmod-nft-offload missing'; exit 1; fi
           if grep -qx 'CONFIG_PACKAGE_kmod-nf-flow=y' .config; then echo '[OK] kmod-nf-flow'; else echo '::error::kmod-nf-flow missing'; exit 1; fi
 
-          # Keep the Sync package baseline aligned with XG-040G-MD-UBI.
-          for package in kmod-tun kmod-tcp-bbr airoha-en7581-npu-firmware luci-app-airoha-npu luci-app-hqos; do
+          # Keep the Sync package baseline aligned with supported XG-040G-MD-UBI packages.
+          # HQoS is intentionally omitted: its AN7581 PPE sysfs ABI is not present in this branch,
+          # and its CPU fallback would require disabling the required hardware Flow Offload.
+          for package in kmod-tun kmod-tcp-bbr airoha-en7581-npu-firmware luci-app-airoha-npu; do
             if grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
               echo "[OK] ${package}"
             else
