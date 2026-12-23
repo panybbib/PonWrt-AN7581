@@ -45,9 +45,27 @@ jobs:
         with:
           ref: XG-040G-MD-Sync
 
-      - name: Validate build preparation shell syntax
+      - name: Validate build preparation shell and embedded Python syntax
         run: |
           bash -n scripts/customize.sh
+          python3 - <<'PY'
+          import ast
+          import re
+          from pathlib import Path
+
+          source = Path("scripts/customize.sh").read_text(encoding="utf-8")
+          blocks = re.findall(r"python3 - <<'PY'\\n(.*?)\\nPY(?:\\n|$)", source, re.S)
+          if not blocks:
+              raise SystemExit("::error::No embedded Python blocks found in customize.sh")
+          for index, block in enumerate(blocks, 1):
+              try:
+                  ast.parse(block, filename=f"customize.sh:python-block-{index}")
+              except SyntaxError as error:
+                  raise SystemExit(
+                      f"::error::Embedded Python block {index} has invalid syntax: {error}"
+                  )
+          print(f"[OK] bash syntax and {len(blocks)} embedded Python blocks are valid")
+          PY
 
       - name: Resolve source commit
         id: src
