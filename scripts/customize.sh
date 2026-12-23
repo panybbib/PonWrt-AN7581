@@ -30,7 +30,7 @@ CUSTOM_FEED_LINE="src-link custom $PWD/package/custom"
 if grep -qE '^src-link[[:space:]]+custom[[:space:]]+' feeds.conf.default; then
     grep -qxF "$CUSTOM_FEED_LINE" feeds.conf.default || { echo "::error::Unexpected custom feed path"; exit 1; }
 else
-    printf '%s\\n' "$CUSTOM_FEED_LINE" >> feeds.conf.default
+    printf '%s\n' "$CUSTOM_FEED_LINE" >> feeds.conf.default
 fi
 ./scripts/feeds update custom
 ./scripts/feeds install -f -p custom luci-app-hqos
