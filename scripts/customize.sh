@@ -374,11 +374,11 @@ if old_release in source:
 elif new_release not in source:
     raise SystemExit("::error::Unexpected airoha-ponctl package release")
 
-anchor = "\t$(INSTALL_BIN) ./files/pon.init $(1)/etc/init.d/pon\\n"
+anchor = "\t$(INSTALL_BIN) ./files/pon.init $(1)/etc/init.d/pon\n"
 addition = (
-    "\t$(INSTALL_BIN) ./files/pon-reopen.init $(1)/etc/init.d/pon-reopen\\n"
-    "\t$(INSTALL_DIR) $(1)/usr/libexec\\n"
-    "\t$(INSTALL_BIN) ./files/pon-reopen $(1)/usr/libexec/pon-reopen\\n"
+    "\t$(INSTALL_BIN) ./files/pon-reopen.init $(1)/etc/init.d/pon-reopen\n"
+    "\t$(INSTALL_DIR) $(1)/usr/libexec\n"
+    "\t$(INSTALL_BIN) ./files/pon-reopen $(1)/usr/libexec/pon-reopen\n"
 )
 if addition not in source:
     if source.count(anchor) != 1:
