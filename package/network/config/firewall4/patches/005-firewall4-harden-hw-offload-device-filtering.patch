@@ -1,12 +1,10 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: PonWrt Maintainer <noreply@ponwrt.local>
 Date: Wed, 16 Dec 2026 15:00:00 +0800
-Subject: [PATCH] firewall4: harden hw flowtable device resolution and fallback filtering
+Subject: [PATCH] firewall4: harden hw flowtable device filtering
 
-1. Fallback to sysfs (/sys/class/net/<dev>/bridge and uevent DEVTYPE) in
-   resolve_lower_devices() when ubus devstatus lacks devtype during link
-   transitions, ensuring VLAN and bridge interfaces always resolve down
-   to their physical lower devices.
+1. Rely on the pinned firewall4 revision's existing sysfs uevent fallback
+   in resolve_lower_devices(), avoiding a duplicate devtype implementation.
 2. Restrict hardware flowtable devices to Ethernet (ARPHRD_ETHER=1) and
    PPP (ARPHRD_PPP=512) while excluding virtual interfaces (dae*, veth*,
    dummy*, ifb*, docker*, vxlan*) and non-Ethernet/PPP tunnels (6in4,
@@ -18,40 +16,7 @@ Subject: [PATCH] firewall4: harden hw flowtable device resolution and fallback f
 ---
 --- a/root/usr/share/ucode/fw4.uc
 +++ b/root/usr/share/ucode/fw4.uc
-@@ -439,12 +439,31 @@
- 	return fields;
- }
- 
-+function sysfs_devtype(devname) {
-+	if (fs.access(`/sys/class/net/${devname}/bridge`))
-+		return 'bridge';
-+
-+	let fd = fs.open(`/sys/class/net/${devname}/uevent`, "r");
-+	if (!fd)
-+		return null;
-+
-+	for (let line = fd.read("line"); length(line); line = fd.read("line")) {
-+		if (index(line, "DEVTYPE=") === 0) {
-+			fd.close();
-+			return trim(substr(line, 8));
-+		}
-+	}
-+
-+	fd.close();
-+	return null;
-+}
-+
- function resolve_lower_devices(devstatus, devname) {
- 	let dir = fs.opendir(`/sys/class/net/${devname}`);
- 	let devs = [];
- 
- 	if (dir) {
--		switch (devstatus[devname]?.devtype) {
-+		switch (devstatus[devname]?.devtype || sysfs_devtype(devname)) {
- 		case 'vlan':
- 		case 'bridge':
- 			let e;
-@@ -535,6 +554,20 @@
+@@ -535,6 +535,20 @@ function is_l3_tun_device(dev) {
  	return (dev_type == "65534");
  }
  
@@ -72,17 +37,17 @@ Subject: [PATCH] firewall4: harden hw flowtable device resolution and fallback f
  function nft_try_masq_fullcone() {
  	let nft_test =
  		'add table inet fw4-masq-fullcone-test; ' +
-@@ -586,16 +619,29 @@
- 		if (!devices)
- 			return null;
+@@ -594,7 +608,7 @@ resolve_offload_devices: function() {
  
--		devices = filter(sort(uniq(devices)), dev => !is_l3_tun_device(dev));
-+		devices = filter(sort(uniq(devices)), dev => !is_hw_offload_unsupported_device(dev));
+ 		devices = sort(uniq(devices));
+-		devices = filter(devices, dev => !is_l3_tun_device(dev));
++		devices = filter(devices, dev => !is_hw_offload_unsupported_device(dev));
  
- 		if (!length(devices))
- 			return null;
- 
- 		if (!nft_try_hw_offload(devices)) {
+ 		// the same devices serve a hardware flowtable: the software path
+ 		// takes the flows the hardware does not
+@@ -608,16 +622,29 @@ resolve_offload_devices: function() {
+ 		if (this.default_option("flow_offloading_hw") &&
+ 		    length(devices) && !nft_try_hw_offload(devices)) {
 -			this.warn('Hardware flow offloading unavailable, falling back to software offloading');
 -			this.state.defaults.flow_offloading_hw = false;
 -
