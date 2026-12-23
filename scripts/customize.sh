@@ -187,6 +187,41 @@ if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/08-pon-userspace-hua
     ./scripts/feeds install -p pon_userspace -f
 fi
 
+# Rebase the LOID identity/wire-byte integration onto the newer pinned PON userspace.
+# These files also receive upstream active-serial, Huawei CTC and ALCL HGU changes,
+# so merge the small local behaviors by explicit, guarded transformations.
+python3 - <<'PY'
+from pathlib import Path
+
+def replace_once(path, old, new, label):
+    source = path.read_text(encoding="utf-8")
+    count = source.count(old)
+    if count == 1:
+        source = source.replace(old, new, 1)
+    elif count == 0 and new in source:
+        pass
+    else:
+        raise SystemExit(
+            f"::error::Unexpected {label} anchor count in {path}: {count}"
+        )
+    path.write_text(source, encoding="utf-8")
+
+# OAM configuration: preserve upstream serial/Huawei settings and add independent LOID padding.
+oam_config = Path("feeds/pon_userspace/airoha-pon-daemons/src/src/oam/config.rs")
+replace_once(
+    oam_config,
+    "use crate::config::Section;",
+    "use crate::config::{LoidPadding, Section};",
+    "OAM LOID config import",
+)
+replace_once(
+    oam_config,
+    "    pub loid_password: Vec<u8>2c",
+    "    pub loid_password: Vec<u8>2c",
+    "unused"
+)
+PY
+
 # Modern ImmortalWrt provides rust-package.mk in the core include directory,
 # not in feeds/packages/lang/rust. Remove the obsolete rust/host dependency:
 # include/rust-package.mk adds the correct libstd-rust build dependency.
