@@ -206,7 +206,7 @@ def replace_once(path, old, new, label):
         )
     path.write_text(source, encoding="utf-8")
 
-# OAM configuration: preserve upstream serial/Huawei settings and add independent LOID padding.
+# OAM configuration: retain active serial/Huawei fields and add explicit LOID padding.
 oam_config = Path("feeds/pon_userspace/airoha-pon-daemons/src/src/oam/config.rs")
 replace_once(
     oam_config,
@@ -216,10 +216,143 @@ replace_once(
 )
 replace_once(
     oam_config,
-    "    pub loid_password: Vec<u8>2c",
-    "    pub loid_password: Vec<u8>2c",
-    "unused"
+    "    pub loid_password: Vec<u8>,\n    pub ge_ports: u8,",
+    "    pub loid_password: Vec<u8>,\n    /// CTC AUTH_RESPONSE has historically right-aligned the LOID by default.\n    pub loid_padding: LoidPadding,\n    pub ge_ports: u8,",
+    "OAM LOID config field",
 )
+replace_once(
+    oam_config,
+    "            loid_password: Vec::new(),\n            ge_ports: 1,",
+    "            loid_password: Vec::new(),\n            loid_padding: LoidPadding::Leading,\n            ge_ports: 1,",
+    "OAM LOID config default",
+)
+replace_once(
+    oam_config,
+    "        config.validate()?;",
+    "        config.loid_padding =\n            LoidPadding::from_option(section.option(\"loid_padding\"), config.loid_padding);\n\n        config.validate()?;",
+    "OAM LOID config parser",
+)
+fixed_right = """pub fn fixed_width_right(value: &[u8], width: usize) -> Vec<u8> {
+    let mut output = vec![0; width];
+    let copied = value.len().min(width);
+    output[width - copied..].copy_from_slice(&value[..copied]);
+    output
+}
+
+"""
+oam_text = oam_config.read_text(encoding="utf-8")
+if fixed_right in oam_text:
+    oam_text = oam_text.replace(fixed_right, "", 1)
+elif "pub fn fixed_width_right" in oam_text:
+    raise SystemExit("::error::Unexpected fixed_width_right implementation in OAM config")
+oam_config.write_text(oam_text, encoding="utf-8")
+
+# OAM CTC: use one helper for real packet serialization and the status API.
+ctc = Path("feeds/pon_userspace/airoha-pon-daemons/src/src/oam/ctc.rs")
+replace_once(
+    ctc,
+    "use super::config::{fixed_width, fixed_width_right, OamConfig};",
+    "use super::config::{fixed_width, OamConfig};\nuse crate::config::loid_field;",
+    "OAM CTC LOID import",
+)
+replace_once(
+    ctc,
+    "response.bytes(&fixed_width_right(&config.loid, 24));",
+    "response.bytes(&loid_field(&config.loid, 24, config.loid_padding));",
+    "CTC LOID wire serialization",
+)
+onu_helper = """/// Exact CTC ONU serial/identity bytes returned to the OLT and reported to LuCI.
+pub fn onu_sn(
+    config: &OamConfig,
+    source_mac: [u8; 6],
+    _selected_version: Option<u8>,
+) -> Vec<u8> {
+    if let Some(block) = config.identity_block.as_ref() {
+        return block.to_vec();
+    }
+    if !config.huawei_compat {
+        return config.onu_serial(source_mac).to_vec();
+    }
+
+    // Huawei CTC identity layout: SN(8), MAC(6), pad(2), HW(6), pad(3),
+    // SW(13), pad(2), region(14). The default remains opt-in.
+    let mut value = Vec::with_capacity(54);
+    value.extend_from_slice(&config.onu_serial(source_mac));
+    value.extend_from_slice(&source_mac);
+    value.extend_from_slice(&[0, 0]);
+    value.extend_from_slice(&fixed_width(&config.hardware_version, 6));
+    value.extend_from_slice(&[0, 0, 0]);
+    value.extend_from_slice(&fixed_width(&config.software_version, 13));
+    value.extend_from_slice(&[0, 0]);
+    value.extend_from_slice(&fixed_width(&config.region_code, 14));
+    value
+}
+
+"""
+replace_once(
+    ctc,
+    "const NO_RESOURCE: u8 = 0x87;\n",
+    "const NO_RESOURCE: u8 = 0x87;\n\n" + onu_helper,
+    "CTC ONU serial helper insertion",
+)
+ctc_text = ctc.read_text(encoding="utf-8")
+start = ctc_text.find("            LEAF_ONU_SN if object.is_none() => {")
+end = ctc_text.find("            LEAF_FIRMWARE_VERSION if object.is_none() => {", start)
+if start < 0 or end < 0:
+    wanted = "            LEAF_ONU_SN if object.is_none() => Ok(onu_sn(config, source_mac, self.selected_version)),\n"
+    if wanted not in ctc_text:
+        raise SystemExit("::error::Unable to locate CTC ONU serial GET arm")
+else:
+    new_arm = "            LEAF_ONU_SN if object.is_none() => Ok(onu_sn(config, source_mac, self.selected_version)),\n"
+    ctc_text = ctc_text[:start] + new_arm + ctc_text[end:]
+    ctc.write_text(ctc_text, encoding="utf-8")
+replace_once(
+    ctc,
+    "fn hex_bytes(value: &[u8]) -> String {",
+    "pub(crate) fn hex_bytes(value: &[u8]) -> String {",
+    "CTC status hex helper visibility",
+)
+ctc_text = ctc.read_text(encoding="utf-8")
+if "fixed_width_right" in ctc_text:
+    raise SystemExit("::error::Legacy fixed_width_right reference remains in CTC source")
+for marker in ("pub fn onu_sn(", "response.bytes(&loid_field(", "pub(crate) fn hex_bytes("):
+    if marker not in ctc_text:
+        raise SystemExit(f"::error::CTC LOID/status marker missing: {marker}")
+
+# OMCI identity config: maintain ALCL HGU support while adding configurable LOID padding.
+omci_config = Path("feeds/pon_userspace/airoha-pon-daemons/src/src/omci/config.rs")
+replace_once(
+    omci_config,
+    "use crate::config::Section;",
+    "use crate::config::{LoidPadding, Section};",
+    "OMCI LOID config import",
+)
+replace_once(
+    omci_config,
+    "    pub loid_password: Vec<u8>,\n    pub operator_id: Vec<u8>,",
+    "    pub loid_password: Vec<u8>,\n    /// OMCI LOID attributes historically left-align the value.\n    pub loid_padding: LoidPadding,\n    pub operator_id: Vec<u8>,",
+    "OMCI LOID config field",
+)
+replace_once(
+    omci_config,
+    "            loid_password: Vec::new(),\n            operator_id: b\"CTC\".to_vec(),",
+    "            loid_password: Vec::new(),\n            loid_padding: LoidPadding::Trailing,\n            operator_id: b\"CTC\".to_vec(),",
+    "OMCI LOID config default",
+)
+replace_once(
+    omci_config,
+    "        config\n    }\n\n    pub fn onu_g_serial",
+    "        config.loid_padding =\n            LoidPadding::from_option(section.option(\"loid_padding\"), config.loid_padding);\n\n        config\n    }\n\n    pub fn onu_g_serial",
+    "OMCI LOID config parser",
+)
+
+# Verify the local status API receives the same active identity and padding config used by the agent.
+oam_mod = Path("feeds/pon_userspace/airoha-pon-daemons/src/src/oam/mod.rs").read_text(encoding="utf-8")
+if "config.active_serial_number = active_serial_number(interface)?;" not in oam_mod:
+    raise SystemExit("::error::Upstream active serial-number handling was lost")
+if "config.clone(),\n        source_mac," not in oam_mod:
+    raise SystemExit("::error::StatusHub is not receiving the active OAM identity config")
+print("[OK] Rebased LOID wire serialization and status identity on pinned PON userspace")
 PY
 
 # Modern ImmortalWrt provides rust-package.mk in the core include directory,
@@ -267,6 +400,19 @@ for rel in (
 
     path.write_text(text, encoding="utf-8")
     print(f"[OK] Corrected Rust package metadata: {rel}")
+
+luci_pkg = Path("feeds/pon_userspace/luci-app-pon/Makefile")
+if not luci_pkg.is_file():
+    raise SystemExit("::error::Required PON LuCI Makefile missing")
+luci_text = luci_pkg.read_text(encoding="utf-8")
+if "PKG_RELEASE:=6" in luci_text:
+    if luci_text.count("PKG_RELEASE:=6") != 1:
+        raise SystemExit("::error::Unexpected luci-app-pon package release count")
+    luci_text = luci_text.replace("PKG_RELEASE:=6", "PKG_RELEASE:=7", 1)
+elif "PKG_RELEASE:=7" not in luci_text:
+    raise SystemExit("::error::Unexpected luci-app-pon package release")
+luci_pkg.write_text(luci_text, encoding="utf-8")
+print("[OK] Bumped luci-app-pon package release to 7")
 PY
 
 
