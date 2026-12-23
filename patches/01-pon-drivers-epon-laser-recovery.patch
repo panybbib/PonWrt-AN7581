@@ -1156,7 +1156,6 @@ index f42644d..dc233da 100644
 +	    READ_ONCE(auto_reopen))
 +		reopen = airoha_xpon_epon_request_reopen(xpon, &reopen_delay);
  
-
  	if (!airoha_xpon_mode_is_epon(xpon->active_mode)) {
 @@ -473,6 +678,12 @@ static void airoha_xpon_link_work(struct work_struct *work)
  	mutex_unlock(&xpon->state_lock);
@@ -1293,10 +1292,11 @@ index d2bf22a..979ea35 100644
   */
  
  #define AIROHA_XGPON_PLOAMD_MAX_DRAIN    20
-@@ -337,7 +354,36 @@ struct airoha_xpon {
+@@ -335,7 +352,36 @@ struct airoha_xpon {
   * Every fifth recovery from attempt 2 also resets SCU; others reset PMA.
   */
  #define AIROHA_XPON_FULL_REINIT_PERIOD 5
+ 
  
 +/*
 + * A close/open of the line netdev is the only sequence measured to clear a
