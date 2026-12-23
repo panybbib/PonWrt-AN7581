@@ -30,19 +30,6 @@ Collapse the fork-only commits on top of pbs05/openwrt-pon-userspace into a sing
  create mode 100644 airoha-ponctl/files/pon-reopen
  create mode 100644 airoha-ponctl/files/pon-reopen.init
 
-diff --git a/airoha-pon-daemons/Makefile b/airoha-pon-daemons/Makefile
-index 0f7104e..0b84ba7 100644
---- a/airoha-pon-daemons/Makefile
-+++ b/airoha-pon-daemons/Makefile
-@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
- 
- PKG_NAME:=airoha-pon-daemons
- PKG_VERSION:=0.3.0
--PKG_RELEASE:=2
-+PKG_RELEASE:=3
- PKG_URL:=https://github.com/pbs05/openwrt-pon-userspace/tree/main/airoha-pon-daemons
- 
- PKG_LICENSE:=GPL-2.0-only
 diff --git a/airoha-pon-daemons/src/src/config.rs b/airoha-pon-daemons/src/src/config.rs
 index 2e8758e..c166a76 100644
 --- a/airoha-pon-daemons/src/src/config.rs
