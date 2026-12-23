@@ -87,6 +87,17 @@ fi
 
 # 5. 集成 NNdroid 关键优化：EN7572 激光冷启动防抖 & LOID 补零方向与原始报文字节展示
 TOP_DIR="$(pwd)"
+# Pin the PON driver feed to the exact source revision audited for patch 05.
+PON_DRIVERS_COMMIT="bea1486fc63c4ad4c381fb179848b64b1a64e04b"
+if [ -d "./feeds/pon_drivers/.git" ]; then
+    git -C ./feeds/pon_drivers fetch --depth=1 origin "$PON_DRIVERS_COMMIT"
+    git -C ./feeds/pon_drivers checkout --detach "$PON_DRIVERS_COMMIT"
+    test "$(git -C ./feeds/pon_drivers rev-parse HEAD)" = "$PON_DRIVERS_COMMIT" || {
+        echo "::error::pon_drivers feed revision does not match audited commit" >&2
+        exit 1
+    }
+    echo "[OK] pon_drivers pinned to $PON_DRIVERS_COMMIT"
+fi
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch" ]; then
     echo "--> Applying EN7572 burst laser latch recovery patch to pon_drivers..."
     (cd feeds/pon_drivers && git apply --check "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch" 2>/dev/null && git apply "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch") || true
@@ -94,9 +105,26 @@ if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/01-pon-drivers-epon-la
 fi
 
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch" ]; then
-    if ! grep -q "static unsigned int rx_mbi_threshold = 10;" "./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c" 2>/dev/null; then
-        echo "--> Enabling upstream XG-PON RX MBI overrun recovery (10 events / 10 seconds)..."
+    XPON_SRC="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c"
+    XPON_HDR="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h"
+    if ! grep -q "static bool xgpon_rx_overrun_recovery = true;" "$XPON_SRC" 2>/dev/null; then
+        echo "--> Applying sustained O5 RX MBI overrun recovery..."
         (cd feeds/pon_drivers && git apply --check "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch" && git apply "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch")
+    fi
+    for marker in \
+        "AIROHA_XGPON_RX_MBI_OVERRUN_WINDOW_MS" \
+        "AIROHA_XGPON_RX_MBI_OVERRUN_MIN_EVENTS" \
+        "AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS" \
+        "airoha_xpon_xgpon_check_rx_mbi_overrun_locked" \
+        "xgpon_rx_overrun_recovery"; do
+        grep -q "$marker" "$XPON_SRC" "$XPON_HDR" || {
+            echo "::error::PON MBI recovery marker missing: $marker" >&2
+            exit 1
+        }
+    done
+    if grep -q "rx_mbi_threshold" "$XPON_SRC"; then
+        echo "::error::obsolete threshold-only MBI recovery remains in feed source" >&2
+        exit 1
     fi
     ./scripts/feeds install -p pon_drivers -f
 fi
