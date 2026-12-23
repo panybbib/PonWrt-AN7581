@@ -54,19 +54,6 @@ Bump both package releases.
  airoha-xpon/src/airoha-xpon-private.h     |  70 +++-
  9 files changed, 594 insertions(+), 189 deletions(-)
 
-diff --git a/airoha-pon-frontends/Makefile b/airoha-pon-frontends/Makefile
-index b6b28ce..823baec 100644
---- a/airoha-pon-frontends/Makefile
-+++ b/airoha-pon-frontends/Makefile
-@@ -5,7 +5,7 @@ include $(TOPDIR)/rules.mk
- include $(INCLUDE_DIR)/kernel.mk
- 
- PKG_NAME:=airoha-pon-frontends
--PKG_RELEASE:=13
-+PKG_RELEASE:=14
- PKG_LICENSE:=GPL-2.0-only
- 
- include $(INCLUDE_DIR)/package.mk
 diff --git a/airoha-pon-frontends/src/airoha-en7572.c b/airoha-pon-frontends/src/airoha-en7572.c
 index db5f125..bf59429 100644
 --- a/airoha-pon-frontends/src/airoha-en7572.c
@@ -204,19 +191,6 @@ index db5f125..bf59429 100644
  	cancel_delayed_work(&en->ready_work);
  	if (en->tx_disable)
  		gpiod_set_value_cansleep(en->tx_disable, 1);
-diff --git a/airoha-xpon/Makefile b/airoha-xpon/Makefile
-index e0ecc17..f34b34e 100644
---- a/airoha-xpon/Makefile
-+++ b/airoha-xpon/Makefile
-@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
- include $(INCLUDE_DIR)/kernel.mk
- 
- PKG_NAME:=airoha-xpon
--PKG_RELEASE:=69
-+PKG_RELEASE:=71
- PKG_LICENSE:=GPL-2.0-only
- 
- include $(INCLUDE_DIR)/package.mk
 diff --git a/airoha-xpon/src/airoha-xpon-diagnostics.c b/airoha-xpon/src/airoha-xpon-diagnostics.c
 index 6f99501..826f6e8 100644
 --- a/airoha-xpon/src/airoha-xpon-diagnostics.c
@@ -387,14 +361,14 @@ index 27d39db..9d70b91 100644
  	xpon->epon.mpcp_state = AIROHA_EPON_MPCP_DENIED;
  	xpon->epon.denied_until =
  		jiffies + msecs_to_jiffies(AIROHA_EPON_NACK_SILENT_MS);
-@@ -523,7 +539,7 @@ static int airoha_xpon_epon_start_mac(struct airoha_xpon *xpon)
+@@ -549,7 +565,7 @@ static int airoha_xpon_epon_start_mac(struct airoha_xpon *xpon)
  	if (ret)
  		return ret;
  	xpon->epon.channel = 0;
 -	airoha_xpon_epon_reset_registration(xpon);
 +	airoha_xpon_epon_reset_registration(xpon, "mac-start");
  	/* MPCP grants control BEN while the MAC is in burst mode. */
- 	ret = airoha_pon_frontend_set_tx_enable(xpon->frontend, true);
+ 	ret = airoha_xpon_epon_arm_tx(xpon);
  	if (ret)
 @@ -535,6 +551,18 @@ static int airoha_xpon_epon_start_mac(struct airoha_xpon *xpon)
  	                  AIROHA_EPON_INT_LINE_MASK);
@@ -1137,7 +1111,7 @@ index f42644d..dc233da 100644
  	int ret;
  
  	/* Provider sampling may sleep and runs outside state_lock. */
-@@ -445,13 +623,40 @@ static void airoha_xpon_link_work(struct work_struct *work)
+@@ -445,12 +623,39 @@ static void airoha_xpon_link_work(struct work_struct *work)
  	airoha_xpon_leds_update(xpon);
  
  	/*
@@ -1182,7 +1156,7 @@ index f42644d..dc233da 100644
 +	    READ_ONCE(auto_reopen))
 +		reopen = airoha_xpon_epon_request_reopen(xpon, &reopen_delay);
  
- 	/* IRQ queues Deactivate; link_work commits the plain MAC reset under state_lock. */
+
  	if (!airoha_xpon_mode_is_epon(xpon->active_mode)) {
 @@ -473,6 +678,12 @@ static void airoha_xpon_link_work(struct work_struct *work)
  	mutex_unlock(&xpon->state_lock);
@@ -1319,10 +1293,11 @@ index d2bf22a..979ea35 100644
   */
  
  #define AIROHA_XGPON_PLOAMD_MAX_DRAIN    20
-@@ -328,6 +345,35 @@ struct airoha_xpon {
+@@ -337,7 +354,36 @@ struct airoha_xpon {
   * Every fifth recovery from attempt 2 also resets SCU; others reset PMA.
   */
  #define AIROHA_XPON_FULL_REINIT_PERIOD 5
+ 
 +/*
 + * A close/open of the line netdev is the only sequence measured to clear a
 + * wedged EPON LLID epoch: it is the one action that runs controller_stop()
