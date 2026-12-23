@@ -13,7 +13,7 @@ do not hold a spinlock across the register sequence.
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -18,6 +18,7 @@
+@@ -18,2 +18,3 @@
  static DEFINE_MUTEX(flow_offload_mutex);
 +static DEFINE_MUTEX(updmem_mutex);
  static DEFINE_SPINLOCK(ppe_lock);
@@ -25,7 +25,7 @@ do not hold a spinlock across the register sequence.
  	for (i = 0; i < eth->soc->num_ppe; i++) {
  		airoha_fe_wr(eth, REG_UPDMEM_DATA(i), val_lo);
  		airoha_fe_wr(eth, REG_UPDMEM_CTRL(i),
-@@ -2194,6 +2196,7 @@ void airoha_ppe_init_upd_mem(struct airoha_gdm_dev *dev)
+@@ -2194,4 +2196,5 @@ void airoha_ppe_init_upd_mem(struct airoha_gdm_dev *dev)
  			     FIELD_PREP(PPE_UPDMEM_OFFSET_MASK, 1) |
  			     PPE_UPDMEM_WR_MASK | PPE_UPDMEM_REQ_MASK);
  	}
