@@ -45,6 +45,10 @@ jobs:
         with:
           ref: XG-040G-MD-Sync
 
+      - name: Validate build preparation shell syntax
+        run: |
+          bash -n scripts/customize.sh
+
       - name: Resolve source commit
         id: src
         run: |
@@ -93,23 +97,72 @@ jobs:
         run: |
           bash ./scripts/customize.sh
 
-      - name: Verify pinned PON recovery integration
+      - name: Verify pinned PON recovery and LOID integration
         run: |
+          set -euo pipefail
           EXPECTED_PON_DRIVERS_COMMIT="bea1486fc63c4ad4c381fb179848b64b1a64e04b"
+          EXPECTED_PON_USERSPACE_COMMIT="c5c145a5dd551d78ae6384627b3257d3809ffdff"
           ACTUAL_PON_DRIVERS_COMMIT="$(git -C feeds/pon_drivers rev-parse HEAD)"
-          test "$ACTUAL_PON_DRIVERS_COMMIT" = "$EXPECTED_PON_DRIVERS_COMMIT" || {
-            echo "::error::Unexpected pon_drivers revision: $ACTUAL_PON_DRIVERS_COMMIT"
-            exit 1
-          }
+          ACTUAL_PON_USERSPACE_COMMIT="$(git -C feeds/pon_userspace rev-parse HEAD)"
+          test "$ACTUAL_PON_DRIVERS_COMMIT" = "$EXPECTED_PON_DRIVERS_COMMIT"
+          test "$ACTUAL_PON_USERSPACE_COMMIT" = "$EXPECTED_PON_USERSPACE_COMMIT"
+
+          # PON05: O5-only RX MBI storm recovery.
           XPON_SRC="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c"
           XPON_HDR="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h"
-          grep -q "xgpon_rx_overrun_recovery = true" "$XPON_SRC"
-          grep -q "AIROHA_XGPON_RX_MBI_OVERRUN_WINDOW_MS" "$XPON_HDR"
-          grep -q "AIROHA_XGPON_RX_MBI_OVERRUN_MIN_EVENTS" "$XPON_HDR"
-          grep -q "AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS" "$XPON_HDR"
-          grep -q "airoha_xpon_xgpon_check_rx_mbi_overrun_locked" "$XPON_SRC"
-          ! grep -q "rx_mbi_threshold" "$XPON_SRC"
-          echo "[OK] O5 MBI storm recovery is integrated on the pinned feed"
+          grep -Fq "xgpon_rx_overrun_recovery = true" "$XPON_SRC"
+          grep -Fq "AIROHA_XGPON_RX_MBI_OVERRUN_WINDOW_MS" "$XPON_HDR"
+          grep -Fq "AIROHA_XGPON_RX_MBI_OVERRUN_MIN_EVENTS" "$XPON_HDR"
+          grep -Fq "AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS" "$XPON_HDR"
+          grep -Fq "airoha_xpon_xgpon_check_rx_mbi_overrun_locked" "$XPON_SRC"
+          ! grep -Fq "rx_mbi_threshold" "$XPON_SRC"
+
+          # PON01: EN7572 ready debounce and serialized EPON line reopen worker.
+          EN7572_SRC="feeds/pon_drivers/airoha-pon-frontends/src/airoha-en7572.c"
+          EPON_SRC="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-epon.c"
+          XPON_MAIN="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-main.c"
+          grep -Fq "EN7572_READY_CONFIRM" "$EN7572_SRC"
+          grep -Fq "airoha_xpon_reopen_work" "$XPON_MAIN"
+          grep -Fq "reopen_holding" "$XPON_HDR"
+          grep -Fq "registration_epoch" "$EPON_SRC"
+          grep -Fq "AIROHA_XPON_REOPEN_DISCHARGE_MS" "$XPON_HDR"
+          grep -Fq "AIROHA_XPON_REOPEN_MIN_MS" "$XPON_HDR"
+          grep -Fq "AIROHA_XPON_REOPEN_RETRY_MS" "$XPON_HDR"
+          grep -Fq "AIROHA_XPON_REOPEN_RELOAD_AT" "$XPON_HDR"
+          grep -Fq "AIROHA_XPON_TX_DARK_MS" "$XPON_HDR"
+          grep -Fq "PKG_RELEASE:=15" feeds/pon_drivers/airoha-pon-frontends/Makefile
+          grep -Fq "PKG_RELEASE:=73" feeds/pon_drivers/airoha-xpon/Makefile
+
+          # LOID: make sure the protocol serializer and status API use the same identity.
+          PON_CFG="feeds/pon_userspace/airoha-pon-daemons/src/src/config.rs"
+          OAM_CFG="feeds/pon_userspace/airoha-pon-daemons/src/src/oam/config.rs"
+          OAM_CTC="feeds/pon_userspace/airoha-pon-daemons/src/src/oam/ctc.rs"
+          OMCI_CFG="feeds/pon_userspace/airoha-pon-daemons/src/src/omci/config.rs"
+          OAM_MOD="feeds/pon_userspace/airoha-pon-daemons/src/src/oam/mod.rs"
+          grep -Fq "pub enum LoidPadding" "$PON_CFG"
+          grep -Fq "pub fn loid_field" "$PON_CFG"
+          grep -Fq "loid_padding: LoidPadding" "$OAM_CFG"
+          grep -Fq "loid_padding: LoidPadding" "$OMCI_CFG"
+          grep -Fq "response.bytes(&loid_field(&config.loid, 24, config.loid_padding));" "$OAM_CTC"
+          grep -Fq "pub fn onu_sn(" "$OAM_CTC"
+          grep -Fq "pub(crate) fn hex_bytes(" "$OAM_CTC"
+          grep -Fq "config.clone()," "$OAM_MOD"
+          grep -Fq "source_mac," "$OAM_MOD"
+          ! grep -Fq "fixed_width_right" "$OAM_CTC"
+
+          # The Rust helper comes from the current ImmortalWrt core include tree.
+          for makefile in \
+            feeds/pon_userspace/airoha-pon-daemons/Makefile \
+            feeds/pon_userspace/airoha-ponctl/Makefile; do
+            grep -Fq 'include $(INCLUDE_DIR)/rust-package.mk' "$makefile"
+            ! grep -Fq 'rust/host' "$makefile"
+          done
+          grep -Fq "PKG_RELEASE:=6" feeds/pon_userspace/airoha-pon-daemons/Makefile
+          grep -Fq "PKG_RELEASE:=2" feeds/pon_userspace/airoha-ponctl/Makefile
+          grep -Fq "PKG_RELEASE:=7" feeds/pon_userspace/luci-app-pon/Makefile
+          grep -Fq "MAX_VLAN_OBJECTS" feeds/pon_userspace/airoha-pon-daemons/src/src/oam/ctc.rs
+          grep -Fq "CLASS_VENDOR_65346" feeds/pon_userspace/airoha-pon-daemons/src/src/omci/schema.rs
+          echo "[OK] PON driver recovery, LOID wire serialization and package metadata are integrated."
 
       - name: Restore Build Cache
         id: cache-restore
