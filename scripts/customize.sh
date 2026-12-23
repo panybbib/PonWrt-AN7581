@@ -99,7 +99,20 @@ if [ -d "./feeds/pon_drivers/.git" ]; then
     echo "[OK] pon_drivers pinned to $PON_DRIVERS_COMMIT"
 fi
 
-# Pin the PON userspace feed so its package Makefiles and local patches are reproducible.
+# Apply feed patches with the index kept in sync. If upstream moved the
+# context, fall back to a Git three-way merge using the patch's recorded base blob.
+apply_feed_patch() {
+    local feed_dir="$1"
+    local patch_file="$2"
+    if (cd "$feed_dir" && git apply --check "$TOP_DIR/$patch_file"); then
+        (cd "$feed_dir" && git apply --index "$TOP_DIR/$patch_file")
+    else
+        echo "[INFO] Context moved for $patch_file; trying three-way merge..."
+        (cd "$feed_dir" && git apply --3way --index "$TOP_DIR/$patch_file")
+    fi
+}
+
+# Apply the xPON patches in a fixed order: O5 recovery first, then EPON frontend recovery.\n# Pin the PON userspace feed so its package Makefiles and local patches are reproducible.
 PON_USERSPACE_COMMIT="c5c145a5dd551d78ae6384627b3257d3809ffdff"
 if [ ! -d "./feeds/pon_userspace/.git" ]; then
     echo "::error::pon_userspace feed checkout is missing" >&2
@@ -113,18 +126,12 @@ test "$(git -C ./feeds/pon_userspace rev-parse HEAD)" = "$PON_USERSPACE_COMMIT" 
 }
 echo "[OK] pon_userspace pinned to $PON_USERSPACE_COMMIT"
 
-if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch" ]; then
-    echo "--> Applying EN7572 burst laser latch recovery patch to pon_drivers..."
-    (cd feeds/pon_drivers && git apply --check "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch" 2>/dev/null && git apply "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch") || true
-    ./scripts/feeds install -p pon_drivers -f || true
-fi
-
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch" ]; then
     XPON_SRC="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c"
     XPON_HDR="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h"
     if ! grep -q "static bool xgpon_rx_overrun_recovery = true;" "$XPON_SRC" 2>/dev/null; then
         echo "--> Applying sustained O5 RX MBI overrun recovery..."
-        (cd feeds/pon_drivers && git apply --check "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch" && git apply "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch")
+        apply_feed_patch "./feeds/pon_drivers" "patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch"
     fi
     for marker in \
         "AIROHA_XGPON_RX_MBI_OVERRUN_WINDOW_MS" \
@@ -144,18 +151,66 @@ if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/05-pon-drivers-xgpon-r
     ./scripts/feeds install -p pon_drivers -f
 fi
 
-# Apply feed patches with the index kept in sync. If upstream moved the
-# context, fall back to a Git three-way merge using the patch's recorded base blob.
-apply_feed_patch() {
-    local feed_dir="$1"
-    local patch_file="$2"
-    if (cd "$feed_dir" && git apply --check "$TOP_DIR/$patch_file"); then
-        (cd "$feed_dir" && git apply --index "$TOP_DIR/$patch_file")
-    else
-        echo "[INFO] Context moved for $patch_file; trying three-way merge..."
-        (cd "$feed_dir" && git apply --3way --index "$TOP_DIR/$patch_file")
+if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch" ]; then
+    echo "--> Applying EN7572 burst laser latch recovery and EPON LLID reopen patch..."
+    if ! grep -q "EN7572_READY_CONFIRM" "./feeds/pon_drivers/airoha-pon-frontends/src/airoha-en7572.c" 2>/dev/null; then
+        apply_feed_patch "./feeds/pon_drivers" "patches/01-pon-drivers-epon-laser-recovery.patch"
     fi
-}
+    for marker in \
+        "EN7572_READY_CONFIRM" \
+        "airoha_xpon_reopen_work" \
+        "reopen_holding" \
+        "registration_epoch"; do
+        grep -R -q "$marker" ./feeds/pon_drivers/airoha-pon-frontends/src ./feeds/pon_drivers/airoha-xpon/src || {
+            echo "::error::PON EPON recovery marker missing: $marker" >&2
+            exit 1
+        }
+    done
+    ./scripts/feeds install -p pon_drivers -f
+fi
+
+# PON01 and PON05 both extend the private xPON header. Keep their constants
+# together after applying PON05 first, then PON01's independent driver changes.
+python3 - <<'PY'
+from pathlib import Path
+
+header = Path("feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h")
+source = header.read_text(encoding="utf-8")
+anchor = "#define AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS 60000\n"
+required = (
+    "AIROHA_XPON_REOPEN_DISCHARGE_MS",
+    "AIROHA_XPON_REOPEN_MIN_MS",
+    "AIROHA_XPON_REOPEN_RETRY_MS",
+    "AIROHA_XPON_REOPEN_RELOAD_AT",
+    "AIROHA_XPON_TX_DARK_MS",
+)
+if all(name in source for name in required):
+    pass
+elif any(name in source for name in required):
+    raise SystemExit("::error::Partial EPON reopen constants already present")
+elif source.count(anchor) != 1:
+    raise SystemExit("::error::PON05 constants anchor missing/ambiguous for EPON reopen overlay")
+else:
+    addition = """/* A real line close/open is the measured recovery for a wedged EPON LLID epoch. */
+#define AIROHA_XPON_REOPEN_DISCHARGE_MS 1000
+/* Floor and retry backoff prevent an unrecoverable line from flapping continuously. */
+#define AIROHA_XPON_REOPEN_MIN_MS       5000
+#define AIROHA_XPON_REOPEN_RETRY_MS     30000
+/* Escalate to an optical frontend firmware reload on the third unsuccessful reopen. */
+#define AIROHA_XPON_REOPEN_RELOAD_AT    3
+/* A gate still dark after the measured warm-up interval is treated as wedged. */
+#define AIROHA_XPON_TX_DARK_MS          5000
+
+"""
+    source = source.replace(anchor, anchor + "\n" + addition, 1)
+    header.write_text(source, encoding="utf-8")
+for name in required:
+    if name not in header.read_text(encoding="utf-8"):
+        raise SystemExit(f"::error::EPON reopen constant missing: {name}")
+print("[OK] EPON reopen constants co-located with O5 MBI recovery constants")
+PY
+
+
 
 if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/02-pon-userspace-loid-padding-wire-view.patch" ]; then
     echo "--> Applying LOID padding & wire byte preview patch to pon_userspace..."
