@@ -98,6 +98,57 @@ if [ -d "./feeds/pon_drivers/.git" ]; then
     }
     echo "[OK] pon_drivers pinned to $PON_DRIVERS_COMMIT"
 fi
+
+# Pin the PON userspace feed so its package Makefiles and local patches are reproducible.
+PON_USERSPACE_COMMIT="c5c145a5dd551d78ae6384627b3257d3809ffdff"
+if [ ! -d "./feeds/pon_userspace/.git" ]; then
+    echo "::error::pon_userspace feed checkout is missing" >&2
+    exit 1
+fi
+git -C ./feeds/pon_userspace fetch --depth=1 origin "$PON_USERSPACE_COMMIT"
+git -C ./feeds/pon_userspace checkout --detach "$PON_USERSPACE_COMMIT"
+test "$(git -C ./feeds/pon_userspace rev-parse HEAD)" = "$PON_USERSPACE_COMMIT" || {
+    echo "::error::pon_userspace feed revision does not match audited commit" >&2
+    exit 1
+}
+echo "[OK] pon_userspace pinned to $PON_USERSPACE_COMMIT"
+
+# Modern ImmortalWrt provides rust-package.mk in the core include directory,
+# not in feeds/packages/lang/rust. Remove the obsolete rust/host dependency:
+# include/rust-package.mk adds the correct libstd-rust build dependency.
+python3 - <<'PY'
+from pathlib import Path
+
+for rel in (
+    "feeds/pon_userspace/airoha-pon-daemons/Makefile",
+    "feeds/pon_userspace/airoha-ponctl/Makefile",
+):
+    path = Path(rel)
+    if not path.is_file():
+        raise SystemExit(f"::error::Required PON Rust package Makefile missing: {rel}")
+    text = path.read_text(encoding="utf-8")
+    old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
+    new_include = "include $(INCLUDE_DIR)/rust-package.mk"
+    old_dep = "PKG_BUILD_DEPENDS:=rust/host\\n"
+
+    if old_include in text:
+        if text.count(old_include) != 1:
+            raise SystemExit(f"::error::Unexpected Rust include count in {rel}")
+        text = text.replace(old_include, new_include, 1)
+    elif new_include not in text:
+        raise SystemExit(f"::error::Unrecognized Rust include in {rel}")
+
+    if old_dep in text:
+        text = text.replace(old_dep, "", 1)
+    if "rust/host" in text:
+        raise SystemExit(f"::error::Obsolete rust/host dependency remains in {rel}")
+    if new_include not in text:
+        raise SystemExit(f"::error::Core rust-package.mk include missing in {rel}")
+
+    path.write_text(text, encoding="utf-8")
+    print(f"[OK] Corrected Rust package metadata: {rel}")
+PY
+
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch" ]; then
     echo "--> Applying EN7572 burst laser latch recovery patch to pon_drivers..."
     (cd feeds/pon_drivers && git apply --check "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch" 2>/dev/null && git apply "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch") || true
