@@ -43,16 +43,14 @@ Two findings from the first cold boot that this recovery exposed:
 
 Bump both package releases.
 ---
- airoha-pon-frontends/Makefile             |   2 +-
  airoha-pon-frontends/src/airoha-en7572.c  |  54 +++-
- airoha-xpon/Makefile                      |   2 +-
  airoha-xpon/src/airoha-xpon-diagnostics.c |  35 +-
  airoha-xpon/src/airoha-xpon-epon.c        | 371 +++++++++++++---------
  airoha-xpon/src/airoha-xpon-epon.h        |   6 +-
  airoha-xpon/src/airoha-xpon-main.c        | 239 +++++++++++++-
  airoha-xpon/src/airoha-xpon-oam.c         |   4 +
  airoha-xpon/src/airoha-xpon-private.h     |  70 +++-
- 9 files changed, 594 insertions(+), 189 deletions(-)
+ 7 files changed, 592 insertions(+), 187 deletions(-)
 
 
 +++ b/airoha-pon-frontends/Makefile
