@@ -106,9 +106,45 @@ jobs:
           done
           exit 1
 
-      - name: Update and install feeds
+      - name: Update feeds and prepare pinned PON Rust metadata
         run: |
+          set -euo pipefail
           ./scripts/feeds update -a
+
+          PON_USERSPACE_COMMIT="c5c145a5dd551d78ae6384627b3257d3809ffdff"
+          git -C ./feeds/pon_userspace fetch --depth=1 origin "$PON_USERSPACE_COMMIT"
+          git -C ./feeds/pon_userspace checkout --detach "$PON_USERSPACE_COMMIT"
+          test "$(git -C ./feeds/pon_userspace rev-parse HEAD)" = "$PON_USERSPACE_COMMIT"
+
+          # Fix the pinned Rust package metadata before the first feed index/install.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          if not Path("include/rust-package.mk").is_file():
+              raise SystemExit("::error::ImmortalWrt core include/rust-package.mk is missing")
+
+          for rel in (
+              "feeds/pon_userspace/airoha-pon-daemons/Makefile",
+              "feeds/pon_userspace/airoha-ponctl/Makefile",
+          ):
+              path = Path(rel)
+              if not path.is_file():
+                  raise SystemExit(f"::error::PON Rust package Makefile missing: {rel}")
+              source = path.read_text(encoding="utf-8")
+              source = source.replace(
+                  "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk",
+                  "include $(INCLUDE_DIR)/rust-package.mk",
+              )
+              source = "".join(
+                  line for line in source.splitlines(keepends=True)
+                  if line.strip() != "PKG_BUILD_DEPENDS:=rust/host"
+              )
+              if "rust/host" in source or "include $(INCLUDE_DIR)/rust-package.mk" not in source:
+                  raise SystemExit(f"::error::PON Rust metadata fix failed: {rel}")
+              path.write_text(source, encoding="utf-8")
+              print(f"[OK] Prepared Rust metadata before feed indexing: {rel}")
+          PY
+
           ./scripts/feeds install -a
 
       - name: Prepare custom packages
