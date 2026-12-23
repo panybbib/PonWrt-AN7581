@@ -104,6 +104,14 @@ fi
 apply_feed_patch() {
     local feed_dir="$1"
     local patch_file="$2"
+
+    # Parse the patch before checking source context; --stat detects malformed
+    # hunks/truncated EOF separately from a genuine upstream-context conflict.
+    if ! (cd "$feed_dir" && git apply --stat "$TOP_DIR/$patch_file" >/dev/null); then
+        echo "::error::Malformed patch file: $patch_file" >&2
+        return 1
+    fi
+
     if (cd "$feed_dir" && git apply --check "$TOP_DIR/$patch_file"); then
         (cd "$feed_dir" && git apply --index "$TOP_DIR/$patch_file")
     else
