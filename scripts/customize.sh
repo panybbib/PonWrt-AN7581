@@ -113,43 +113,6 @@ test "$(git -C ./feeds/pon_userspace rev-parse HEAD)" = "$PON_USERSPACE_COMMIT" 
 }
 echo "[OK] pon_userspace pinned to $PON_USERSPACE_COMMIT"
 
-# Modern ImmortalWrt provides rust-package.mk in the core include directory,
-# not in feeds/packages/lang/rust. Remove the obsolete rust/host dependency:
-# include/rust-package.mk adds the correct libstd-rust build dependency.
-python3 - <<'PY'
-from pathlib import Path
-
-for rel in (
-    "feeds/pon_userspace/airoha-pon-daemons/Makefile",
-    "feeds/pon_userspace/airoha-ponctl/Makefile",
-):
-    path = Path(rel)
-    if not path.is_file():
-        raise SystemExit(f"::error::Required PON Rust package Makefile missing: {rel}")
-    text = path.read_text(encoding="utf-8")
-    old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
-    new_include = "include $(INCLUDE_DIR)/rust-package.mk"
-    if old_include in text:
-        if text.count(old_include) != 1:
-            raise SystemExit(f"::error::Unexpected Rust include count in {rel}")
-        text = text.replace(old_include, new_include, 1)
-    elif new_include not in text:
-        raise SystemExit(f"::error::Unrecognized Rust include in {rel}")
-
-    obsolete_dep = "PKG_BUILD_DEPENDS:=rust/host"
-    dep_lines = [line for line in text.splitlines(keepends=True)
-                 if line.strip() != obsolete_dep]
-    if len(dep_lines) != len(text.splitlines(keepends=True)):
-        text = "".join(dep_lines)
-    if "rust/host" in text:
-        raise SystemExit(f"::error::Obsolete rust/host dependency remains in {rel}")
-    if new_include not in text:
-        raise SystemExit(f"::error::Core rust-package.mk include missing in {rel}")
-
-    path.write_text(text, encoding="utf-8")
-    print(f"[OK] Corrected Rust package metadata: {rel}")
-PY
-
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch" ]; then
     echo "--> Applying EN7572 burst laser latch recovery patch to pon_drivers..."
     (cd feeds/pon_drivers && git apply --check "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch" 2>/dev/null && git apply "$TOP_DIR/patches/01-pon-drivers-epon-laser-recovery.patch") || true
@@ -181,22 +144,37 @@ if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/05-pon-drivers-xgpon-r
     ./scripts/feeds install -p pon_drivers -f
 fi
 
+# Apply feed patches with the index kept in sync. If upstream moved the
+# context, fall back to a Git three-way merge using the patch's recorded base blob.
+apply_feed_patch() {
+    local feed_dir="$1"
+    local patch_file="$2"
+    if (cd "$feed_dir" && git apply --check "$TOP_DIR/$patch_file"); then
+        (cd "$feed_dir" && git apply --index "$TOP_DIR/$patch_file")
+    else
+        echo "[INFO] Context moved for $patch_file; trying three-way merge..."
+        (cd "$feed_dir" && git apply --3way --index "$TOP_DIR/$patch_file")
+    fi
+}
+
 if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/02-pon-userspace-loid-padding-wire-view.patch" ]; then
     echo "--> Applying LOID padding & wire byte preview patch to pon_userspace..."
-    (cd feeds/pon_userspace && git apply --check "$TOP_DIR/patches/02-pon-userspace-loid-padding-wire-view.patch" 2>/dev/null && git apply "$TOP_DIR/patches/02-pon-userspace-loid-padding-wire-view.patch") || true
-    ./scripts/feeds install -p pon_userspace -f || true
+    apply_feed_patch "./feeds/pon_userspace" "patches/02-pon-userspace-loid-padding-wire-view.patch"
+    grep -q "pub enum LoidPadding" "./feeds/pon_userspace/airoha-pon-daemons/src/src/config.rs"
+    grep -q "pub fn loid_field" "./feeds/pon_userspace/airoha-pon-daemons/src/src/config.rs"
+    ./scripts/feeds install -p pon_userspace -f
 fi
 
 if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/03-pon-userspace-iptv-bridge-mac-fix.patch" ]; then
     echo "--> Applying IPTV bridge MAC flipping root-fix patch to pon_userspace..."
-    (cd feeds/pon_userspace && git apply --check "$TOP_DIR/patches/03-pon-userspace-iptv-bridge-mac-fix.patch" 2>/dev/null && git apply "$TOP_DIR/patches/03-pon-userspace-iptv-bridge-mac-fix.patch") || true
-    ./scripts/feeds install -p pon_userspace -f || true
+    apply_feed_patch "./feeds/pon_userspace" "patches/03-pon-userspace-iptv-bridge-mac-fix.patch"
+    ./scripts/feeds install -p pon_userspace -f
 fi
 
 if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/07-pon-userspace-ctc-preserve-all-vlans.patch" ]; then
     if ! grep -q "MAX_VLAN_OBJECTS" "./feeds/pon_userspace/airoha-pon-daemons/src/src/oam/ctc.rs" 2>/dev/null; then
         echo "--> Applying CTC OAM preserve-all-VLANs patch (upstream pon-userspace PR #14)..."
-        (cd feeds/pon_userspace && git apply --check "$TOP_DIR/patches/07-pon-userspace-ctc-preserve-all-vlans.patch" && git apply "$TOP_DIR/patches/07-pon-userspace-ctc-preserve-all-vlans.patch")
+        apply_feed_patch "./feeds/pon_userspace" "patches/07-pon-userspace-ctc-preserve-all-vlans.patch"
     fi
     ./scripts/feeds install -p pon_userspace -f
 fi
@@ -204,12 +182,61 @@ fi
 if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/08-pon-userspace-huawei-omci-me.patch" ]; then
     if ! grep -q "CLASS_VENDOR_65346" "./feeds/pon_userspace/airoha-pon-daemons/src/src/omci/schema.rs" 2>/dev/null; then
         echo "--> Applying Huawei OLT OMCI vendor ME & ANI-G patch (upstream pon-userspace PR #17)..."
-        (cd feeds/pon_userspace && git apply --check "$TOP_DIR/patches/08-pon-userspace-huawei-omci-me.patch" && git apply "$TOP_DIR/patches/08-pon-userspace-huawei-omci-me.patch")
+        apply_feed_patch "./feeds/pon_userspace" "patches/08-pon-userspace-huawei-omci-me.patch"
     fi
     ./scripts/feeds install -p pon_userspace -f
 fi
 
-# 6.1 修复 LuCI Web 刷写系统在大配置保留压缩超过 5 秒时过早重连刷新页面问题
+# Modern ImmortalWrt provides rust-package.mk in the core include directory,
+# not in feeds/packages/lang/rust. Remove the obsolete rust/host dependency:
+# include/rust-package.mk adds the correct libstd-rust build dependency.
+python3 - <<'PY'
+from pathlib import Path
+
+for rel in (
+    "feeds/pon_userspace/airoha-pon-daemons/Makefile",
+    "feeds/pon_userspace/airoha-ponctl/Makefile",
+):
+    path = Path(rel)
+    if not path.is_file():
+        raise SystemExit(f"::error::Required PON Rust package Makefile missing: {rel}")
+    text = path.read_text(encoding="utf-8")
+    old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
+    new_include = "include $(INCLUDE_DIR)/rust-package.mk"
+    if old_include in text:
+        if text.count(old_include) != 1:
+            raise SystemExit(f"::error::Unexpected Rust include count in {rel}")
+        text = text.replace(old_include, new_include, 1)
+    elif new_include not in text:
+        raise SystemExit(f"::error::Unrecognized Rust include in {rel}")
+
+    if rel.endswith("airoha-pon-daemons/Makefile"):
+        old_release = "PKG_RELEASE:=5"
+        new_release = "PKG_RELEASE:=6"
+        if old_release in text:
+            if text.count(old_release) != 1:
+                raise SystemExit(f"::error::Unexpected package release count in {rel}")
+            text = text.replace(old_release, new_release, 1)
+        elif new_release not in text:
+            raise SystemExit(f"::error::Unexpected daemon package release in {rel}")
+
+    obsolete_dep = "PKG_BUILD_DEPENDS:=rust/host"
+    dep_lines = [line for line in text.splitlines(keepends=True)
+                 if line.strip() != obsolete_dep]
+    if len(dep_lines) != len(text.splitlines(keepends=True)):
+        text = "".join(dep_lines)
+    if "rust/host" in text:
+        raise SystemExit(f"::error::Obsolete rust/host dependency remains in {rel}")
+    if new_include not in text:
+        raise SystemExit(f"::error::Core rust-package.mk include missing in {rel}")
+
+    path.write_text(text, encoding="utf-8")
+    print(f"[OK] Corrected Rust package metadata: {rel}")
+PY
+
+
+
+# 6.1 修复 LuCI Web 刷写系统在大配置保留压缩超过 5 秒时过早重连刷新页面在大配置保留压缩超过 5 秒时过早重连刷新页面问题
 if [ -d "./feeds/luci" ] && [ -f "$TOP_DIR/patches/04-luci-flash-wait-offline-before-reconnect.patch" ]; then
     if ! grep -q "waitOfflineThenReconnect" "./feeds/luci/modules/luci-mod-system/htdocs/luci-static/resources/view/system/flash.js" 2>/dev/null; then
         echo "--> Applying LuCI flash wait-offline-before-reconnect patch..."
