@@ -33,9 +33,7 @@ index d2bf22a..5556bca 100644
  	unsigned int tx_late_error_count;
  	unsigned int tx_resync_count;
  	unsigned int tx_resync_failure_count;
-@@ -328,6 +336,14 @@ struct airoha_xpon {
-  * Every fifth recovery from attempt 2 also resets SCU; others reset PMA.
-  */
+@@ -328,1 +328,9 @@
  #define AIROHA_XPON_FULL_REINIT_PERIOD 5
 +/*
 + * Recover from sustained O5 RX MBI FIFO overrun storms without resetting on
@@ -45,19 +43,17 @@ index d2bf22a..5556bca 100644
 +#define AIROHA_XGPON_RX_MBI_OVERRUN_QUIET_MS    1000
 +#define AIROHA_XGPON_RX_MBI_OVERRUN_MIN_EVENTS  10
 +#define AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS 60000
- 
  static inline u32 airoha_xgpon_read(struct airoha_xpon *xpon, u32 reg)
  {
 diff --git a/airoha-xpon/src/airoha-xpon-xgpon.c b/airoha-xpon/src/airoha-xpon-xgpon.c
 index fb86a12..1cc5310 100644
 --- a/airoha-xpon/src/airoha-xpon-xgpon.c
 +++ b/airoha-xpon/src/airoha-xpon-xgpon.c
-@@ -4,12 +4,32 @@
+@@ -4,7 +4,8 @@
  #include <linux/bitfield.h>
  #include <linux/delay.h>
  #include <linux/iopoll.h>
 +#include <linux/jiffies.h>
-+#include <linux/moduleparam.h>
  #include <linux/workqueue.h>
  
  #include "airoha-xpon-private.h"
