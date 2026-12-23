@@ -10,6 +10,34 @@ set -euo pipefail
 # - Honk eBPF: Zero-copy transparent proxy (Tailscale core removed; runtime dependencies retained)
 
 echo "=== [PonWrt] Preparing build dependencies and custom packages ==="
+# Pin and stage the reviewed per-client HQoS LuCI application from the AN7581 reference.
+# The package is adapted to open-source TC interfaces; CPU/IFB must never toggle PPE offload.
+HQOS_REPO="https://github.com/coolsnowwolf/luci"
+HQOS_COMMIT="aa40a0548aa587a67f3750e729bfaad47c158bdd"
+HQOS_SOURCE_DIR="$PWD/tmp/hqos-luci-source"
+HQOS_DEST="$PWD/package/custom/luci-app-hqos"
+rm -rf "$HQOS_SOURCE_DIR" "$HQOS_DEST"
+git clone --filter=blob:none --no-checkout --depth=1 "$HQOS_REPO" "$HQOS_SOURCE_DIR"
+git -C "$HQOS_SOURCE_DIR" fetch --depth=1 origin "$HQOS_COMMIT"
+git -C "$HQOS_SOURCE_DIR" sparse-checkout init --cone
+git -C "$HQOS_SOURCE_DIR" sparse-checkout set applications/luci-app-hqos
+git -C "$HQOS_SOURCE_DIR" checkout --detach FETCH_HEAD
+[ "$(git -C "$HQOS_SOURCE_DIR" rev-parse HEAD)" = "$HQOS_COMMIT" ] || { echo "::error::HQoS source commit mismatch"; exit 1; }
+mkdir -p package/custom
+cp -a "$HQOS_SOURCE_DIR/applications/luci-app-hqos" "$HQOS_DEST"
+python3 "$GITHUB_WORKSPACE/scripts/patch-hqos-package.py" --package "$HQOS_DEST"
+CUSTOM_FEED_LINE="src-link custom $PWD/package/custom"
+if grep -qE '^src-link[[:space:]]+custom[[:space:]]+' feeds.conf.default; then
+    grep -qxF "$CUSTOM_FEED_LINE" feeds.conf.default || { echo "::error::Unexpected custom feed path"; exit 1; }
+else
+    printf '%s\\n' "$CUSTOM_FEED_LINE" >> feeds.conf.default
+fi
+./scripts/feeds update custom
+./scripts/feeds install -f -p custom luci-app-hqos
+[ -L package/feeds/custom/luci-app-hqos ] || { echo "::error::HQoS custom feed link missing"; exit 1; }
+[ "$(readlink -f package/feeds/custom/luci-app-hqos)" = "$(readlink -f "$HQOS_DEST")" ] || { echo "::error::HQoS package resolves to wrong feed provider"; exit 1; }
+echo "[OK] HQoS pinned source staged and indexed; hardware Flow Offload remains protected."
+
 
 # 1. 确保 luci-app-airoha-npu (NPU/PPE SoC 状态监控) 处于可用状态
 if [ ! -d "./package/luci-app-airoha-npu" ]; then
