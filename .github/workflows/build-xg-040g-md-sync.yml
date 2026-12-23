@@ -93,6 +93,24 @@ jobs:
         run: |
           bash ./scripts/customize.sh
 
+      - name: Verify pinned PON recovery integration
+        run: |
+          EXPECTED_PON_DRIVERS_COMMIT="bea1486fc63c4ad4c381fb179848b64b1a64e04b"
+          ACTUAL_PON_DRIVERS_COMMIT="$(git -C feeds/pon_drivers rev-parse HEAD)"
+          test "$ACTUAL_PON_DRIVERS_COMMIT" = "$EXPECTED_PON_DRIVERS_COMMIT" || {
+            echo "::error::Unexpected pon_drivers revision: $ACTUAL_PON_DRIVERS_COMMIT"
+            exit 1
+          }
+          XPON_SRC="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c"
+          XPON_HDR="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h"
+          grep -q "xgpon_rx_overrun_recovery = true" "$XPON_SRC"
+          grep -q "AIROHA_XGPON_RX_MBI_OVERRUN_WINDOW_MS" "$XPON_HDR"
+          grep -q "AIROHA_XGPON_RX_MBI_OVERRUN_MIN_EVENTS" "$XPON_HDR"
+          grep -q "AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS" "$XPON_HDR"
+          grep -q "airoha_xpon_xgpon_check_rx_mbi_overrun_locked" "$XPON_SRC"
+          ! grep -q "rx_mbi_threshold" "$XPON_SRC"
+          echo "[OK] O5 MBI storm recovery is integrated on the pinned feed"
+
       - name: Restore Build Cache
         id: cache-restore
         if: (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'
@@ -176,6 +194,249 @@ jobs:
           test -f target/linux/generic/hack-6.18/951-net-tcp-bbr3-support.patch || {
             echo '::error::BBRv3 patch missing'; exit 1;
           }
+
+          # Keep the dual-PPE update path serialized and the TX retry path safe.
+          UPDMEM_PATCH=target/linux/airoha/patches-6.18/997-z-net-airoha-serialize-updmem-writes.patch
+          TX_PATCH=target/linux/airoha/patches-6.18/939-01-net-airoha-preserve-tx-retry-frames.patch
+          test -f "$UPDMEM_PATCH"
+          grep -q 'updmem_mutex' "$UPDMEM_PATCH"
+          grep -q 'mutex_lock(&updmem_mutex)' "$UPDMEM_PATCH"
+          grep -q 'mutex_unlock(&updmem_mutex)' "$UPDMEM_PATCH"
+          grep -q 'return -EINVAL' "$TX_PATCH"
+          grep -q 'original skb untouched for qdisc retry' "$TX_PATCH"
+
+          # FullCone is opt-in only; hardware flow offload remains selected.
+          FW4_FULLCONE=package/network/config/firewall4/patches/001-firewall4-add-support-for-fullcone-nat.patch
+          FW4_FILTER=package/network/config/firewall4/patches/005-firewall4-harden-hw-offload-device-filtering.patch
+          grep -Eq '^\+[[:space:]]*option[[:space:]]+fullcone[[:space:]]+0          test -f target/linux/airoha/patches-6.18/994-net-airoha-npu-mt7916-98k-rx-compat.patch || {
+            echo '::error::Upstream 98K MT7916 compatibility patch missing'; exit 1;
+          }
+
+      - name: Download package sources
+        run: make download -j"$(nproc)"
+
+      - name: Clear ccache for full recompile
+        if: github.event.inputs['编译缓存模式'] == '重新编译'
+        run: |
+          [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -C || true
+          echo "ccache cleared: toolchain cache kept, object cache dropped"
+
+      - name: Validate odhcpd patch (exact revision, fuzz=0)
+        run: bash ./scripts/validate-odhcpd-patch.sh
+
+      - name: Install OpenWrt host tools
+        run: make tools/install -j"$(nproc)" V=s
+
+      - name: Install OpenWrt target toolchain
+        run: |
+          make toolchain/install -j"$(nproc)" V=s
+          TOOLCHAIN_DIR=$(find staging_dir -maxdepth 1 -type d -name 'toolchain-*' -print -quit)
+          test -n "$TOOLCHAIN_DIR"
+          echo "=== Target toolchain runtime libraries ==="
+          ls -l "$TOOLCHAIN_DIR"/lib/libgcc_s.so.*
+
+      - name: Compile odhcpd package (full and ipv6only variants)
+        run: make package/network/services/odhcpd/compile -j1 V=s
+
+      - name: Compile firmware
+        run: |
+          [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -z || true
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Save Build Cache
+        if: success() && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存' && steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .ccache
+            staging_dir/host*
+            staging_dir/tool*
+          key: ${{ steps.cache-meta.outputs.key }}
+
+      - name: Show compiler cache statistics
+        if: always() && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'
+        run: |
+          [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -s || true
+
+      - name: Organize output files
+        run: |
+          mkdir -p output
+          find bin/targets/airoha/an7581/ -maxdepth 1 -type f \
+            \( -name "*-sysupgrade.itb" -o -name "*-recovery.itb" -o -name "*.manifest" \) \
+            -exec cp {} output/ \;
+          cd output
+          for file in *; do
+            [ -f "$file" ] && sha256sum "$file" > "${file}.sha256"
+          done
+          sha256sum *.itb *.manifest 2>/dev/null > sha256sums.txt || true
+          echo "=== Generated Firmware Artifacts ==="
+          ls -lh
+          echo "FIRMWARE_DIR=$PWD" >> $GITHUB_ENV
+
+      - name: Upload Firmware Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PonWrt-XG-040G-MD-Sync
+          path: output/*
+          retention-days: 14
+
+  cache-rollover:
+    name: Roll build cache generations
+    needs: build
+    if: github.ref == 'refs/heads/XG-040G-MD-Sync' && always() && needs.build.result == 'success' && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    concurrency:
+      group: ponwrt-cache-rollover-${{ github.workflow }}-${{ needs.build.outputs.cache_prefix }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Roll build cache
+        env:
+          BUILD_CACHE_PREFIX: ${{ needs.build.outputs.cache_prefix }}
+          BUILD_CACHE_KEY: ${{ needs.build.outputs.cache_key }}
+        run: |
+          set -euo pipefail
+
+          CURRENT=$(gh cache list --repo "$GH_REPO" --key "$BUILD_CACHE_KEY" \
+            --ref "$GITHUB_REF" --limit 100 --json key --jq '.[].key')
+
+          if ! grep -qxF "$BUILD_CACHE_KEY" <<< "$CURRENT"; then
+            echo "skip cache rollover: current cache is not available yet"
+            exit 0
+          fi
+
+          gh cache list --repo "$GH_REPO" --key "$BUILD_CACHE_PREFIX-" \
+            --ref "$GITHUB_REF" --limit 100 --json id,key \
+            --jq '.[] | [.id, .key] | @tsv' |
+            while IFS=$'\t' read -r CACHE_ID CACHE_KEY; do
+              [ -n "$CACHE_ID" ] || continue
+              [ "$CACHE_KEY" = "$BUILD_CACHE_KEY" ] && continue
+              gh cache delete "$CACHE_ID" --repo "$GH_REPO" ||
+                echo "warning: failed to delete cache $CACHE_ID ($CACHE_KEY)"
+            done
+
+          echo "cache rollover done, kept: $BUILD_CACHE_KEY"
+ "$FW4_FULLCONE"
+          grep -Eq '^\+[[:space:]]*option[[:space:]]+flow_offloading_hw[[:space:]]+1          test -f target/linux/airoha/patches-6.18/994-net-airoha-npu-mt7916-98k-rx-compat.patch || {
+            echo '::error::Upstream 98K MT7916 compatibility patch missing'; exit 1;
+          }
+
+      - name: Download package sources
+        run: make download -j"$(nproc)"
+
+      - name: Clear ccache for full recompile
+        if: github.event.inputs['编译缓存模式'] == '重新编译'
+        run: |
+          [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -C || true
+          echo "ccache cleared: toolchain cache kept, object cache dropped"
+
+      - name: Validate odhcpd patch (exact revision, fuzz=0)
+        run: bash ./scripts/validate-odhcpd-patch.sh
+
+      - name: Install OpenWrt host tools
+        run: make tools/install -j"$(nproc)" V=s
+
+      - name: Install OpenWrt target toolchain
+        run: |
+          make toolchain/install -j"$(nproc)" V=s
+          TOOLCHAIN_DIR=$(find staging_dir -maxdepth 1 -type d -name 'toolchain-*' -print -quit)
+          test -n "$TOOLCHAIN_DIR"
+          echo "=== Target toolchain runtime libraries ==="
+          ls -l "$TOOLCHAIN_DIR"/lib/libgcc_s.so.*
+
+      - name: Compile odhcpd package (full and ipv6only variants)
+        run: make package/network/services/odhcpd/compile -j1 V=s
+
+      - name: Compile firmware
+        run: |
+          [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -z || true
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Save Build Cache
+        if: success() && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存' && steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .ccache
+            staging_dir/host*
+            staging_dir/tool*
+          key: ${{ steps.cache-meta.outputs.key }}
+
+      - name: Show compiler cache statistics
+        if: always() && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'
+        run: |
+          [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -s || true
+
+      - name: Organize output files
+        run: |
+          mkdir -p output
+          find bin/targets/airoha/an7581/ -maxdepth 1 -type f \
+            \( -name "*-sysupgrade.itb" -o -name "*-recovery.itb" -o -name "*.manifest" \) \
+            -exec cp {} output/ \;
+          cd output
+          for file in *; do
+            [ -f "$file" ] && sha256sum "$file" > "${file}.sha256"
+          done
+          sha256sum *.itb *.manifest 2>/dev/null > sha256sums.txt || true
+          echo "=== Generated Firmware Artifacts ==="
+          ls -lh
+          echo "FIRMWARE_DIR=$PWD" >> $GITHUB_ENV
+
+      - name: Upload Firmware Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PonWrt-XG-040G-MD-Sync
+          path: output/*
+          retention-days: 14
+
+  cache-rollover:
+    name: Roll build cache generations
+    needs: build
+    if: github.ref == 'refs/heads/XG-040G-MD-Sync' && always() && needs.build.result == 'success' && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    concurrency:
+      group: ponwrt-cache-rollover-${{ github.workflow }}-${{ needs.build.outputs.cache_prefix }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Roll build cache
+        env:
+          BUILD_CACHE_PREFIX: ${{ needs.build.outputs.cache_prefix }}
+          BUILD_CACHE_KEY: ${{ needs.build.outputs.cache_key }}
+        run: |
+          set -euo pipefail
+
+          CURRENT=$(gh cache list --repo "$GH_REPO" --key "$BUILD_CACHE_KEY" \
+            --ref "$GITHUB_REF" --limit 100 --json key --jq '.[].key')
+
+          if ! grep -qxF "$BUILD_CACHE_KEY" <<< "$CURRENT"; then
+            echo "skip cache rollover: current cache is not available yet"
+            exit 0
+          fi
+
+          gh cache list --repo "$GH_REPO" --key "$BUILD_CACHE_PREFIX-" \
+            --ref "$GITHUB_REF" --limit 100 --json id,key \
+            --jq '.[] | [.id, .key] | @tsv' |
+            while IFS=$'\t' read -r CACHE_ID CACHE_KEY; do
+              [ -n "$CACHE_ID" ] || continue
+              [ "$CACHE_KEY" = "$BUILD_CACHE_KEY" ] && continue
+              gh cache delete "$CACHE_ID" --repo "$GH_REPO" ||
+                echo "warning: failed to delete cache $CACHE_ID ($CACHE_KEY)"
+            done
+
+          echo "cache rollover done, kept: $BUILD_CACHE_KEY"
+ "$FW4_FULLCONE"
+          grep -q 'index(dev, "*")' "$FW4_FILTER"
           test -f target/linux/airoha/patches-6.18/994-net-airoha-npu-mt7916-98k-rx-compat.patch || {
             echo '::error::Upstream 98K MT7916 compatibility patch missing'; exit 1;
           }
