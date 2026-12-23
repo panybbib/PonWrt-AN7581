@@ -126,6 +126,74 @@ test "$(git -C ./feeds/pon_userspace rev-parse HEAD)" = "$PON_USERSPACE_COMMIT" 
     exit 1
 }
 echo "[OK] pon_userspace pinned to $PON_USERSPACE_COMMIT"
+# Fix the pinned Rust feed package metadata before scripts/feeds install indexes it.
+# The current ImmortalWrt tree exports RustBinPackage from include/rust-package.mk.
+# Modern ImmortalWrt provides rust-package.mk in the core include directory,
+# not in feeds/packages/lang/rust. Remove obsolete rust/host dependencies before
+# any feed installation/indexing step; otherwise package metadata parsing fails.
+
+python3 - <<'PY'
+from pathlib import Path
+
+if not Path("include/rust-package.mk").is_file():
+    raise SystemExit("::error::ImmortalWrt core include/rust-package.mk is missing")
+
+for rel in (
+    "feeds/pon_userspace/airoha-pon-daemons/Makefile",
+    "feeds/pon_userspace/airoha-ponctl/Makefile",
+):
+    path = Path(rel)
+    if not path.is_file():
+        raise SystemExit(f"::error::Required PON Rust package Makefile missing: {rel}")
+    text = path.read_text(encoding="utf-8")
+    old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
+    new_include = "include $(INCLUDE_DIR)/rust-package.mk"
+    if old_include in text:
+        if text.count(old_include) != 1:
+            raise SystemExit(f"::error::Unexpected Rust include count in {rel}")
+        text = text.replace(old_include, new_include, 1)
+    elif new_include not in text:
+        raise SystemExit(f"::error::Unrecognized Rust include in {rel}")
+
+    if rel.endswith("airoha-pon-daemons/Makefile"):
+        old_release = "PKG_RELEASE:=5"
+        new_release = "PKG_RELEASE:=6"
+        if old_release in text:
+            if text.count(old_release) != 1:
+                raise SystemExit(f"::error::Unexpected package release count in {rel}")
+            text = text.replace(old_release, new_release, 1)
+        elif new_release not in text:
+            raise SystemExit(f"::error::Unexpected daemon package release in {rel}")
+
+    obsolete_dep = "PKG_BUILD_DEPENDS:=rust/host"
+    dep_lines = [line for line in text.splitlines(keepends=True)
+                 if line.strip() != obsolete_dep]
+    if len(dep_lines) != len(text.splitlines(keepends=True)):
+        text = "".join(dep_lines)
+    if "rust/host" in text:
+        raise SystemExit(f"::error::Obsolete rust/host dependency remains in {rel}")
+    if new_include not in text:
+        raise SystemExit(f"::error::Core rust-package.mk include missing in {rel}")
+
+    path.write_text(text, encoding="utf-8")
+    print(f"[OK] Corrected Rust package metadata: {rel}")
+
+luci_pkg = Path("feeds/pon_userspace/luci-app-pon/Makefile")
+if not luci_pkg.is_file():
+    raise SystemExit("::error::Required PON LuCI Makefile missing")
+luci_text = luci_pkg.read_text(encoding="utf-8")
+if "PKG_RELEASE:=6" in luci_text:
+    if luci_text.count("PKG_RELEASE:=6") != 1:
+        raise SystemExit("::error::Unexpected luci-app-pon package release count")
+    luci_text = luci_text.replace("PKG_RELEASE:=6", "PKG_RELEASE:=7", 1)
+elif "PKG_RELEASE:=7" not in luci_text:
+    raise SystemExit("::error::Unexpected luci-app-pon package release")
+luci_pkg.write_text(luci_text, encoding="utf-8")
+print("[OK] Bumped luci-app-pon package release to 7")
+PY
+
+# Re-index and install the corrected package Makefiles before dependent steps.
+./scripts/feeds install -p pon_userspace -f
 
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch" ]; then
     XPON_SRC="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c"
@@ -411,65 +479,6 @@ if "config.clone(),\n        source_mac," not in oam_mod:
 print("[OK] Rebased LOID wire serialization and status identity on pinned PON userspace")
 PY
 
-# Modern ImmortalWrt provides rust-package.mk in the core include directory,
-# not in feeds/packages/lang/rust. Remove the obsolete rust/host dependency:
-# include/rust-package.mk adds the correct libstd-rust build dependency.
-python3 - <<'PY'
-from pathlib import Path
-
-for rel in (
-    "feeds/pon_userspace/airoha-pon-daemons/Makefile",
-    "feeds/pon_userspace/airoha-ponctl/Makefile",
-):
-    path = Path(rel)
-    if not path.is_file():
-        raise SystemExit(f"::error::Required PON Rust package Makefile missing: {rel}")
-    text = path.read_text(encoding="utf-8")
-    old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
-    new_include = "include $(INCLUDE_DIR)/rust-package.mk"
-    if old_include in text:
-        if text.count(old_include) != 1:
-            raise SystemExit(f"::error::Unexpected Rust include count in {rel}")
-        text = text.replace(old_include, new_include, 1)
-    elif new_include not in text:
-        raise SystemExit(f"::error::Unrecognized Rust include in {rel}")
-
-    if rel.endswith("airoha-pon-daemons/Makefile"):
-        old_release = "PKG_RELEASE:=5"
-        new_release = "PKG_RELEASE:=6"
-        if old_release in text:
-            if text.count(old_release) != 1:
-                raise SystemExit(f"::error::Unexpected package release count in {rel}")
-            text = text.replace(old_release, new_release, 1)
-        elif new_release not in text:
-            raise SystemExit(f"::error::Unexpected daemon package release in {rel}")
-
-    obsolete_dep = "PKG_BUILD_DEPENDS:=rust/host"
-    dep_lines = [line for line in text.splitlines(keepends=True)
-                 if line.strip() != obsolete_dep]
-    if len(dep_lines) != len(text.splitlines(keepends=True)):
-        text = "".join(dep_lines)
-    if "rust/host" in text:
-        raise SystemExit(f"::error::Obsolete rust/host dependency remains in {rel}")
-    if new_include not in text:
-        raise SystemExit(f"::error::Core rust-package.mk include missing in {rel}")
-
-    path.write_text(text, encoding="utf-8")
-    print(f"[OK] Corrected Rust package metadata: {rel}")
-
-luci_pkg = Path("feeds/pon_userspace/luci-app-pon/Makefile")
-if not luci_pkg.is_file():
-    raise SystemExit("::error::Required PON LuCI Makefile missing")
-luci_text = luci_pkg.read_text(encoding="utf-8")
-if "PKG_RELEASE:=6" in luci_text:
-    if luci_text.count("PKG_RELEASE:=6") != 1:
-        raise SystemExit("::error::Unexpected luci-app-pon package release count")
-    luci_text = luci_text.replace("PKG_RELEASE:=6", "PKG_RELEASE:=7", 1)
-elif "PKG_RELEASE:=7" not in luci_text:
-    raise SystemExit("::error::Unexpected luci-app-pon package release")
-luci_pkg.write_text(luci_text, encoding="utf-8")
-print("[OK] Bumped luci-app-pon package release to 7")
-PY
 
 
 
