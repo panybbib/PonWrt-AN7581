@@ -129,8 +129,6 @@ for rel in (
     text = path.read_text(encoding="utf-8")
     old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
     new_include = "include $(INCLUDE_DIR)/rust-package.mk"
-    old_dep = "PKG_BUILD_DEPENDS:=rust/host\\n"
-
     if old_include in text:
         if text.count(old_include) != 1:
             raise SystemExit(f"::error::Unexpected Rust include count in {rel}")
@@ -138,8 +136,11 @@ for rel in (
     elif new_include not in text:
         raise SystemExit(f"::error::Unrecognized Rust include in {rel}")
 
-    if old_dep in text:
-        text = text.replace(old_dep, "", 1)
+    obsolete_dep = "PKG_BUILD_DEPENDS:=rust/host"
+    dep_lines = [line for line in text.splitlines(keepends=True)
+                 if line.strip() != obsolete_dep]
+    if len(dep_lines) != len(text.splitlines(keepends=True)):
+        text = "".join(dep_lines)
     if "rust/host" in text:
         raise SystemExit(f"::error::Obsolete rust/host dependency remains in {rel}")
     if new_include not in text:
