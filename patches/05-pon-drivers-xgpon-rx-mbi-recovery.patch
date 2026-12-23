@@ -33,8 +33,9 @@ index d2bf22a..5556bca 100644
  	unsigned int tx_late_error_count;
  	unsigned int tx_resync_count;
  	unsigned int tx_resync_failure_count;
-@@ -328,3 +328,11 @@
+@@ -328,4 +328,12 @@
  #define AIROHA_XPON_FULL_REINIT_PERIOD 5
+ 
 +/*
 + * Recover from sustained O5 RX MBI FIFO overrun storms without resetting on
 + * isolated single-IRQ spikes.
@@ -43,13 +44,14 @@ index d2bf22a..5556bca 100644
 +#define AIROHA_XGPON_RX_MBI_OVERRUN_QUIET_MS    1000
 +#define AIROHA_XGPON_RX_MBI_OVERRUN_MIN_EVENTS  10
 +#define AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS 60000
++
  static inline u32 airoha_xgpon_read(struct airoha_xpon *xpon, u32 reg)
  {
 diff --git a/airoha-xpon/src/airoha-xpon-xgpon.c b/airoha-xpon/src/airoha-xpon-xgpon.c
 index fb86a12..1cc5310 100644
 --- a/airoha-xpon/src/airoha-xpon-xgpon.c
 +++ b/airoha-xpon/src/airoha-xpon-xgpon.c
-@@ -4,13 +4,32 @@
+@@ -4,10 +4,29 @@
  #include <linux/bitfield.h>
  #include <linux/delay.h>
  #include <linux/iopoll.h>
