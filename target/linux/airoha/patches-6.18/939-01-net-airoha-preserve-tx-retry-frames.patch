@@ -37,7 +37,9 @@ index 79367c3..5fe8abc 100644
  
 -	if (skb_cow_head(skb, 0))
 -		return 0;
-+	if (!pskb_may_pull(skb, ETH_HLEN + MTK_HDR_LEN) || skb_cow_head(skb, 0))
++	if (!pskb_may_pull(skb, ETH_HLEN + MTK_HDR_LEN))
++		return -EINVAL;
++	if (skb_cow_head(skb, 0))
 +		return -ENOMEM;
  
  	ehdr = (struct ethhdr *)skb->data;
@@ -72,8 +74,9 @@ index 79367c3..5fe8abc 100644
 +	if (q->flushing)
 +		goto error_unlock;
 +
-+	/* skb->dev identifies the pon, omci, or oam netdev owning the BQL queue. */
-+	skb->dev = owner_netdev;
++	/* Resolve the BQL queue before changing skb->dev; a BUSY return must
++	 * leave the original skb untouched for qdisc retry.
++	 */
 +	txq = skb_get_tx_queue(owner_netdev, skb);
 +	nr_frags = 1 + skb_shinfo(skb)->nr_frags;
 +
@@ -89,6 +92,8 @@ index 79367c3..5fe8abc 100644
 +		return NETDEV_TX_BUSY;
 +	}
 +
++	/* The selected netdev owns BQL completion once the skb is accepted. */
++	skb->dev = owner_netdev;
  	pon_tag = READ_ONCE(dev->pon_qdma_tag);
  	if (ctrl) {
  		/* Control frames use dedicated OAM and OMCC descriptor mappings. */
