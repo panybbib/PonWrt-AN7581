@@ -257,16 +257,36 @@ jobs:
             printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           fi
           make defconfig
-          # Rust packages use the in-tree prebuilt host toolchain. This avoids
-          # the obsolete packages-feed rust/host provider and its missing Cargo path.
-          for symbol in CONFIG_RUST_TOOLCHAIN_PREBUILT CONFIG_USE_RUST_PREBUILT CONFIG_USE_RUST_TOOLCHAIN; do
+          # Rust packages use the in-tree prebuilt host toolchain. Validate the
+          # complete Kconfig parent -> choice -> selected implementation chain.
+          for symbol in CONFIG_RUST_TOOLCHAINOPTS CONFIG_RUST_TOOLCHAIN_PREBUILT \
+            CONFIG_USE_RUST_PREBUILT CONFIG_USE_RUST_TOOLCHAIN; do
             if grep -qx "${symbol}=y" .config; then
               echo "[OK] ${symbol}=y"
             else
-              echo "::error::Required Rust toolchain Kconfig option missing: ${symbol}"
+              echo "::error::Required Rust Kconfig parent/child selection missing: ${symbol}"
               exit 1
             fi
           done
+          for symbol in CONFIG_RUST_TOOLCHAIN_NONE CONFIG_RUST_TOOLCHAIN_BUILD \
+            CONFIG_RUST_TOOLCHAIN_HOST CONFIG_USE_RUST_BUILD CONFIG_USE_RUST_HOST; do
+            if grep -qx "${symbol}=y" .config; then
+              echo "::error::Conflicting Rust toolchain mode selected: ${symbol}"
+              exit 1
+            fi
+          done
+          grep -Fq 'menuconfig RUST_TOOLCHAINOPTS' toolchain/Config.in || {
+            echo '::error::Rust toolchain parent Kconfig symbol is missing'; exit 1;
+          }
+          grep -Fq 'prompt "Rust toolchain" if RUST_TOOLCHAINOPTS' toolchain/Config.in || {
+            echo '::error::Rust toolchain choice is no longer gated by its expected parent'; exit 1;
+          }
+          grep -Fq 'select USE_RUST_PREBUILT' toolchain/Config.in || {
+            echo '::error::Prebuilt Rust choice no longer selects USE_RUST_PREBUILT'; exit 1;
+          }
+          grep -Fq 'default y if USE_RUST_BUILD || USE_RUST_PREBUILT || USE_RUST_HOST' toolchain/Config.in || {
+            echo '::error::USE_RUST_TOOLCHAIN default dependency chain changed'; exit 1;
+          }
           echo '=== Post-defconfig Kconfig diagnostics ==='
           grep -E '^(CONFIG_TARGET_.*DEVICE_.*=y|CONFIG_PACKAGE_kmod-(nft-offload|nf-flow)=)' .config || true
           TARGET_COUNT=$(grep '^CONFIG_TARGET_airoha_an7581_DEVICE_' .config | grep -c '=y' || true)
@@ -371,17 +391,27 @@ jobs:
 
           # Validate the exact host Rust toolchain selected by rust-values.mk.
           RUST_VERSION="$(awk -F':=' '$1 == "RUST_VERSION" { gsub(/[[:space:]]/, "", $2); print $2; exit }' include/rust-values.mk)"
-          CARGO="staging_dir/host/bin/cargo"
-          RUSTC="staging_dir/host/bin/rustc"
+          if ! grep -qx 'CONFIG_USE_RUST_TOOLCHAIN=y' .config; then
+            echo "::error::Rust toolchain is not enabled in the final .config"
+            exit 1
+          fi
+          # rust-values.mk selects STAGING_DIR_HOST/bin when USE_RUST_TOOLCHAIN=y.
+          RUST_HOST_BIN="staging_dir/host/bin"
+          CARGO="$RUST_HOST_BIN/cargo"
+          RUSTC="$RUST_HOST_BIN/rustc"
 
           if [ -z "$RUST_VERSION" ]; then
             echo "::error::Unable to read RUST_VERSION from include/rust-values.mk"
             exit 1
           fi
+          if [ ! -d "$RUST_HOST_BIN" ]; then
+            echo "::error::Selected Rust host-tool directory does not exist: $RUST_HOST_BIN"
+            exit 1
+          fi
           for tool in "$CARGO" "$RUSTC"; do
             if [ ! -x "$tool" ]; then
               echo "::error::Required Rust host tool is missing or not executable: $tool"
-              ls -la "$(dirname "$tool")" || true
+              ls -la "$RUST_HOST_BIN" || true
               exit 1
             fi
           done
