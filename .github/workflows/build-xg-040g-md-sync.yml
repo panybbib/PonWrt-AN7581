@@ -257,6 +257,16 @@ jobs:
             printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           fi
           make defconfig
+          # Rust packages use the in-tree prebuilt host toolchain. This avoids
+          # the obsolete packages-feed rust/host provider and its missing Cargo path.
+          for symbol in CONFIG_RUST_TOOLCHAIN_PREBUILT CONFIG_USE_RUST_PREBUILT CONFIG_USE_RUST_TOOLCHAIN; do
+            if grep -qx "${symbol}=y" .config; then
+              echo "[OK] ${symbol}=y"
+            else
+              echo "::error::Required Rust toolchain Kconfig option missing: ${symbol}"
+              exit 1
+            fi
+          done
           echo '=== Post-defconfig Kconfig diagnostics ==='
           grep -E '^(CONFIG_TARGET_.*DEVICE_.*=y|CONFIG_PACKAGE_kmod-(nft-offload|nf-flow)=)' .config || true
           TARGET_COUNT=$(grep '^CONFIG_TARGET_airoha_an7581_DEVICE_' .config | grep -c '=y' || true)
@@ -357,6 +367,47 @@ jobs:
 
       - name: Compile firmware
         run: |
+          set -euo pipefail
+
+          # Validate the exact host Rust toolchain selected by rust-values.mk.
+          RUST_VERSION="$(awk -F':=' '$1 == "RUST_VERSION" { gsub(/[[:space:]]/, "", $2); print $2; exit }' include/rust-values.mk)"
+          CARGO="staging_dir/host/bin/cargo"
+          RUSTC="staging_dir/host/bin/rustc"
+
+          if [ -z "$RUST_VERSION" ]; then
+            echo "::error::Unable to read RUST_VERSION from include/rust-values.mk"
+            exit 1
+          fi
+          for tool in "$CARGO" "$RUSTC"; do
+            if [ ! -x "$tool" ]; then
+              echo "::error::Required Rust host tool is missing or not executable: $tool"
+              ls -la "$(dirname "$tool")" || true
+              exit 1
+            fi
+          done
+
+          CARGO_VERSION="$("$CARGO" --version | awk '{print $2}')"
+          RUSTC_VERSION="$("$RUSTC" --version | awk '{print $2}')"
+          echo "Expected Rust version: $RUST_VERSION"
+          echo "Cargo path: $(realpath "$CARGO")"
+          echo "Cargo version: $("$CARGO" --version)"
+          echo "Rustc path: $(realpath "$RUSTC")"
+          echo "Rustc version: $("$RUSTC" --version)"
+          echo "Rust sysroot: $("$RUSTC" --print sysroot)"
+
+          if [ "$CARGO_VERSION" != "$RUST_VERSION" ] || [ "$RUSTC_VERSION" != "$RUST_VERSION" ]; then
+            echo "::error::Rust host toolchain version mismatch (expected $RUST_VERSION, cargo=$CARGO_VERSION, rustc=$RUSTC_VERSION)"
+            exit 1
+          fi
+
+          RUST_SYSROOT="$("$RUSTC" --print sysroot)"
+          EXPECTED_SYSROOT="$(realpath staging_dir/host)"
+          if [ "$(realpath "$RUST_SYSROOT")" != "$EXPECTED_SYSROOT" ]; then
+            echo "::error::Rust sysroot is not the selected staging_dir/host: $RUST_SYSROOT"
+            exit 1
+          fi
+          echo "[OK] Cargo and rustc are executable, version-matched, and use staging_dir/host."
+
           [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -z || true
           make -j"$(nproc)" || make -j1 V=s
 
