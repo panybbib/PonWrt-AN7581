@@ -86,7 +86,6 @@ index fb86a12..1cc5310 100644
 +}
 +
  static bool xgpon_stock_bwmap;
-
 @@ -252,21 +272,0 @@
 -static unsigned int rx_mbi_threshold;
 -module_param(rx_mbi_threshold, uint, 0444);
