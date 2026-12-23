@@ -202,6 +202,29 @@ PY
 
 # Re-index and install the corrected package Makefiles before dependent steps.
 ./scripts/feeds install -p pon_userspace -f
+# The feed installer may leave an already-installed package directory stale.
+# Mirror the corrected metadata into the installed package tree and assert both copies.
+python3 - <<'PY'
+from pathlib import Path
+
+for name in ("airoha-pon-daemons", "airoha-ponctl"):
+    for root in (Path("feeds/pon_userspace"), Path("package/feeds/pon_userspace")):
+        path = root / name / "Makefile"
+        if not path.is_file():
+            raise SystemExit(f"::error::Installed PON Rust package Makefile missing: {path}")
+        text = path.read_text(encoding="utf-8")
+        text = text.replace(
+            "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk",
+            "include $(INCLUDE_DIR)/rust-package.mk",
+        )
+        lines = [line for line in text.splitlines(keepends=True)
+                 if line.strip() != "PKG_BUILD_DEPENDS:=rust/host"]
+        text = "".join(lines)
+        if "rust/host" in text or "include $(INCLUDE_DIR)/rust-package.mk" not in text:
+            raise SystemExit(f"::error::PON Rust metadata not corrected in {path}")
+        path.write_text(text, encoding="utf-8")
+        print(f"[OK] Verified corrected Rust metadata: {path}")
+PY
 
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch" ]; then
     XPON_SRC="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c"
@@ -243,6 +266,29 @@ if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/01-pon-drivers-epon-la
             exit 1
         }
     done
+    # Package release bumps are kept out of the driver patch: the feed Makefiles
+    # are installed/re-indexed independently and must be updated explicitly here.
+    python3 - <<'PY'
+from pathlib import Path
+
+releases = {
+    "feeds/pon_drivers/airoha-pon-frontends/Makefile": ("PKG_RELEASE:=14", "PKG_RELEASE:=15"),
+    "feeds/pon_drivers/airoha-xpon/Makefile": ("PKG_RELEASE:=72", "PKG_RELEASE:=73"),
+}
+for rel, (old, new) in releases.items():
+    path = Path(rel)
+    if not path.is_file():
+        raise SystemExit(f"::error::PON driver Makefile missing: {rel}")
+    text = path.read_text(encoding="utf-8")
+    if old in text:
+        if text.count(old) != 1:
+            raise SystemExit(f"::error::Unexpected package release count in {rel}")
+        text = text.replace(old, new, 1)
+    elif new not in text:
+        raise SystemExit(f"::error::Unexpected package release in {rel}")
+    path.write_text(text, encoding="utf-8")
+    print(f"[OK] Bumped {rel} to {new.split(':=', 1)[1]}")
+PY
     ./scripts/feeds install -p pon_drivers -f
 fi
 
