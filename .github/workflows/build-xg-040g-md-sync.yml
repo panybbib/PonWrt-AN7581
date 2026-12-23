@@ -279,11 +279,11 @@ jobs:
           done
 
           # These packages are explicitly excluded by the UBI default profile.
-          # libudev-zero is not selected directly; Kconfig may enable it as a dependency.
+          # libudev-zero and libbpf may be selected as transitive dependencies (ip-full requires libbpf).
           for package in kmod-veth kmod-sched-bpf bpftool-minimal pciutils coremark \
             kmod-nfnetlink-queue kmod-nft-queue kmod-ipt-nfqueue yq \
             ucode-mod-nl80211 ucode-mod-rtnl kmod-udptunnel4 kmod-udptunnel6 \
-            kmod-wireguard libbpf honk luci-app-honk luci-lib-daeuniverse \
+            kmod-wireguard honk luci-app-honk luci-lib-daeuniverse \
             v2ray-geoip v2ray-geosite sing-box momo tailscale; do
             if grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
               echo "::error::UBI-excluded package unexpectedly enabled: ${package}"
