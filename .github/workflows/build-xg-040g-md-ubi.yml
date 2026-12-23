@@ -136,6 +136,8 @@ jobs:
           if grep -qx 'CONFIG_TARGET_airoha_an7581_DEVICE_nokia_xg-040g-md-ubi=y' .config; then echo '[OK] XG-040G-MD UBI target'; else echo '::error::XG-040G-MD UBI target missing'; exit 1; fi
           if grep -qx 'CONFIG_PACKAGE_kmod-nft-offload=y' .config; then echo '[OK] kmod-nft-offload'; else echo '::error::kmod-nft-offload missing'; exit 1; fi
           if grep -qx 'CONFIG_PACKAGE_kmod-nf-flow=y' .config; then echo '[OK] kmod-nf-flow'; else echo '::error::kmod-nf-flow missing'; exit 1; fi
+          if grep -qx 'CONFIG_PACKAGE_luci-app-hqos=y' .config; then echo '[OK] luci-app-hqos'; else echo '::error::luci-app-hqos missing after HQoS package staging'; exit 1; fi
+          if grep -qx 'CONFIG_PACKAGE_kmod-sched-ets=y' .config; then echo '[OK] kmod-sched-ets'; else echo '::error::kmod-sched-ets missing; HQoS Airoha HTB/ETS dependency unresolved'; exit 1; fi
 
       - name: Download package sources
         run: make download -j"$(nproc)"
