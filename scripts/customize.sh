@@ -290,7 +290,7 @@ for path in files:
     changed = False
     for i, line in enumerate(lines):
         if "rust-package.mk" in line and "$(INCLUDE_DIR)/rust-package.mk" not in line:
-            lines[i] = "include $(INCLUDE_DIR)/rust-package.mk\\n"
+            lines[i] = "include $(INCLUDE_DIR)/rust-package.mk\n"
             changed = True
         if "rust/host" in line:
             lines[i] = line.replace("+rust/host", "").replace("rust/host", "")
