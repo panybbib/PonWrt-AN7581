@@ -33,7 +33,7 @@ index d2bf22a..5556bca 100644
  	unsigned int tx_late_error_count;
  	unsigned int tx_resync_count;
  	unsigned int tx_resync_failure_count;
-@@ -328,1 +328,9 @@
+@@ -328,3 +328,11 @@
  #define AIROHA_XPON_FULL_REINIT_PERIOD 5
 +/*
 + * Recover from sustained O5 RX MBI FIFO overrun storms without resetting on
@@ -49,7 +49,7 @@ diff --git a/airoha-xpon/src/airoha-xpon-xgpon.c b/airoha-xpon/src/airoha-xpon-x
 index fb86a12..1cc5310 100644
 --- a/airoha-xpon/src/airoha-xpon-xgpon.c
 +++ b/airoha-xpon/src/airoha-xpon-xgpon.c
-@@ -4,7 +4,8 @@
+@@ -4,12 +4,32 @@
  #include <linux/bitfield.h>
  #include <linux/delay.h>
  #include <linux/iopoll.h>
