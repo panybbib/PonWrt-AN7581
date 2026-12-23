@@ -272,6 +272,39 @@ bash "$GITHUB_WORKSPACE/scripts/prepare-zerotier.sh"
 python3 "$GITHUB_WORKSPACE/scripts/patch-luci-base-zh.py" "$PWD/feeds/luci"
 
 
+# 8.9 Normalize PON Rust package helper references after all feed installs.
+# ImmortalWrt provides rust-package.mk from the core include tree, not feeds/packages.
+python3 - <<'PY'
+from pathlib import Path
+
+files = [
+    Path("feeds/pon_userspace/airoha-pon-daemons/Makefile"),
+    Path("feeds/pon_userspace/airoha-ponctl/Makefile"),
+]
+old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
+for path in files:
+    if not path.is_file():
+        raise SystemExit(f"::error::Required PON Rust package Makefile missing: {path}")
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines(keepends=True)
+    changed = False
+    for i, line in enumerate(lines):
+        if "rust-package.mk" in line and "$(INCLUDE_DIR)/rust-package.mk" not in line:
+            lines[i] = "include $(INCLUDE_DIR)/rust-package.mk\\n"
+            changed = True
+        if "rust/host" in line:
+            lines[i] = line.replace("+rust/host", "").replace("rust/host", "")
+            changed = True
+    text = "".join(lines)
+    if "include $(INCLUDE_DIR)/rust-package.mk" not in text or "rust/host" in text:
+        raise SystemExit(f"::error::PON Rust helper normalization failed: {path}")
+    if changed:
+        path.write_text(text, encoding="utf-8")
+        print(f"[OK] Normalized {path}")
+    else:
+        print(f"[OK] {path} already uses the ImmortalWrt Rust helper")
+PY
+
 # 9. Re-index all feeds after importing pinned/local LuCI sources and fail
 # before Kconfig if any requested app, translation, or diagnostic tool is absent.
 rm -f tmp/.packageinfo tmp/.targetinfo
