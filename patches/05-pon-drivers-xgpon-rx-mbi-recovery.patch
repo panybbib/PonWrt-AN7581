@@ -85,6 +85,28 @@ index fb86a12..1cc5310 100644
  static void airoha_xpon_xgpon_release_mac_interfaces(struct airoha_xpon *xpon)
  {
  	/* Clear MBI/MPI stop bits after SW_RST is released. */
+@@ -252,21 +272,0 @@
+-static unsigned int rx_mbi_threshold;
+-module_param(rx_mbi_threshold, uint, 0444);
+-MODULE_PARM_DESC(rx_mbi_threshold, "RX MBI overruns per 10 seconds for MAC recovery (0 disables)");
+-
+-static void airoha_xpon_count_mbi_overrun(struct airoha_xpon *xpon)
+-{
+-	unsigned long now = jiffies;
+-
+-	/* The first overrun starts a ten-second window shared by both FIFO flags. */
+-	if (!xpon->mbi_overrun_in_window ||
+-	    now - xpon->mbi_overrun_window >= 10 * HZ) {
+-		xpon->mbi_overrun_window = now;
+-		xpon->mbi_overrun_in_window = 0;
+-	}
+-
+-	/* Equality schedules one restart per window, even during an IRQ storm. */
+-	if (++xpon->mbi_overrun_in_window == rx_mbi_threshold)
+-		atomic_cmpxchg(&xpon->mac_restart_pending, 0,
+-		               AIROHA_XPON_RESTART_MBI_OVERRUN);
+-}
+-
 @@ -289,9 +309,17 @@ irqreturn_t airoha_xpon_xgpon_irq(struct airoha_xpon *xpon)
  		                   bwm_check);
  		xpon->stats.mac_error_irq_count++;
@@ -105,6 +127,11 @@ index fb86a12..1cc5310 100644
  
  		airoha_xgpon_write(xpon, AIROHA_XGPON_FIFO_ERR_STS, U32_MAX);
  		airoha_xgpon_write(xpon, AIROHA_XGPON_TX_ERR_STS, U32_MAX);
+@@ -345,4 +369,0 @@
+-		if (rx_mbi_threshold &&
+-		    (fifo_error & AIROHA_XGPON_FIFO_ERR_RX_MBI_OVERRUN_MASK))
+-			airoha_xpon_count_mbi_overrun(xpon);
+-
 @@ -456,6 +484,7 @@ static int airoha_xpon_xgpon_start_control(struct airoha_xpon *xpon)
  	                           AIROHA_XGPON_INT_FIFO_ERROR);
  	xpon->xgpon_irq_enabled = true;
