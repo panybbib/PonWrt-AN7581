@@ -16,8 +16,10 @@ Subject: [PATCH] firewall4: harden hw flowtable device filtering
 ---
 --- a/root/usr/share/ucode/fw4.uc
 +++ b/root/usr/share/ucode/fw4.uc
-@@ -535,6 +535,20 @@ function is_l3_tun_device(dev) {
- 	return (dev_type == "65534");
+@@ -541,6 +541,20 @@ function is_l3_tun_device(dev) {
+ 	let devtype = fs.readfile(`/sys/class/net/${dev}/type`);
+ 
+ 	return devtype != null && trim(devtype) == "65534";
  }
  
 +function is_hw_offload_unsupported_device(dev) {
@@ -34,9 +36,8 @@ Subject: [PATCH] firewall4: harden hw flowtable device filtering
 +	return (dev_type != "1" && dev_type != "512");
 +}
 +
- function nft_try_masq_fullcone() {
- 	let nft_test =
- 		'add table inet fw4-masq-fullcone-test; ' +
+ 
+ return {
 @@ -594,7 +608,7 @@ resolve_offload_devices: function() {
  
  		devices = sort(uniq(devices));
