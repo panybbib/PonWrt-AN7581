@@ -54,7 +54,7 @@ jobs:
           from pathlib import Path
 
           source = Path("scripts/customize.sh").read_text(encoding="utf-8")
-          blocks = re.findall(r"python3 - <<'PY'\\n(.*?)\\nPY(?:\\n|$)", source, re.S)
+          blocks = re.findall(r"python3 - <<'PY'\n(.*?)\nPY(?:\n|$)", source, re.S)
           if not blocks:
               raise SystemExit("::error::No embedded Python blocks found in customize.sh")
           for index, block in enumerate(blocks, 1):
