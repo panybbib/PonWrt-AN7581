@@ -357,6 +357,38 @@ PY
 if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/02-pon-userspace-loid-padding-wire-view.patch" ]; then
     echo "--> Applying LOID padding & wire byte preview patch to pon_userspace..."
     apply_feed_patch "./feeds/pon_userspace" "patches/02-pon-userspace-loid-padding-wire-view.patch"
+    # The PON Rust metadata overlay runs before feed indexing, so do not patch
+    # this Makefile through a stale Git index. Apply the pon-reopen install
+    # integration directly and idempotently after the source patch.
+    python3 - <<'PY'
+from pathlib import Path
+
+path = Path("feeds/pon_userspace/airoha-ponctl/Makefile")
+source = path.read_text(encoding="utf-8")
+old_release = "PKG_RELEASE:=1"
+new_release = "PKG_RELEASE:=2"
+if old_release in source:
+    if source.count(old_release) != 1:
+        raise SystemExit("::error::Unexpected airoha-ponctl package release count")
+    source = source.replace(old_release, new_release, 1)
+elif new_release not in source:
+    raise SystemExit("::error::Unexpected airoha-ponctl package release")
+
+anchor = "\t$(INSTALL_BIN) ./files/pon.init $(1)/etc/init.d/pon\\n"
+addition = (
+    "\t$(INSTALL_BIN) ./files/pon-reopen.init $(1)/etc/init.d/pon-reopen\\n"
+    "\t$(INSTALL_DIR) $(1)/usr/libexec\\n"
+    "\t$(INSTALL_BIN) ./files/pon-reopen $(1)/usr/libexec/pon-reopen\\n"
+)
+if addition not in source:
+    if source.count(anchor) != 1:
+        raise SystemExit("::error::Unable to locate airoha-ponctl install anchor")
+    source = source.replace(anchor, anchor + addition, 1)
+path.write_text(source, encoding="utf-8")
+if "PKG_RELEASE:=2" not in source or addition not in source:
+    raise SystemExit("::error::airoha-ponctl pon-reopen install overlay verification failed")
+print("[OK] Applied airoha-ponctl release and pon-reopen install overlay")
+PY
     grep -q "pub enum LoidPadding" "./feeds/pon_userspace/airoha-pon-daemons/src/src/config.rs"
     grep -q "pub fn loid_field" "./feeds/pon_userspace/airoha-pon-daemons/src/src/config.rs"
     ./scripts/feeds install -p pon_userspace -f
