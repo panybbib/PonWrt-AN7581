@@ -1,0 +1,33 @@
+From: PonWrt Maintainers <dev@ponwrt.local>
+Subject: [PATCH] net: airoha: serialize UPDMEM SMAC writes across PPE instances
+
+The UPDMEM DATA and CTRL registers form a shared command interface per PPE.
+The dual-PPE initialization patch writes both PPE instances, but concurrent
+MAC-address updates from different GDM ports can interleave DATA/CTRL pairs
+and leave a port's SMAC entry partially programmed.
+
+Serialize the complete two-word update across all PPE instances. Use a
+sleepable mutex because the caller is the netdevice MAC-address setup path;
+do not hold a spinlock across the register sequence.
+
+---
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -18,6 +18,7 @@
+ static DEFINE_MUTEX(flow_offload_mutex);
++static DEFINE_MUTEX(updmem_mutex);
+ static DEFINE_SPINLOCK(ppe_lock);
+@@ -2180,6 +2181,7 @@ void airoha_ppe_init_upd_mem(struct airoha_gdm_dev *dev)
+ 	val_lo = (addr[2] << 24) | (addr[3] << 16) | (addr[4] << 8) | addr[5];
+ 	val_hi = (addr[0] << 8) | addr[1];
+ 
++	mutex_lock(&updmem_mutex);
+ 	for (i = 0; i < eth->soc->num_ppe; i++) {
+ 		airoha_fe_wr(eth, REG_UPDMEM_DATA(i), val_lo);
+ 		airoha_fe_wr(eth, REG_UPDMEM_CTRL(i),
+@@ -2194,6 +2196,7 @@ void airoha_ppe_init_upd_mem(struct airoha_gdm_dev *dev)
+ 			     FIELD_PREP(PPE_UPDMEM_OFFSET_MASK, 1) |
+ 			     PPE_UPDMEM_WR_MASK | PPE_UPDMEM_REQ_MASK);
+ 	}
++	mutex_unlock(&updmem_mutex);
+ }
