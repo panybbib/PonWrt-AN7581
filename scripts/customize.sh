@@ -112,7 +112,8 @@ apply_feed_patch() {
     fi
 }
 
-# Apply the xPON patches in a fixed order: O5 recovery first, then EPON frontend recovery.\n# Pin the PON userspace feed so its package Makefiles and local patches are reproducible.
+# Apply the xPON patches in a fixed order: O5 recovery first, then EPON frontend recovery.
+# Pin the PON userspace feed so its package Makefiles and local patches are reproducible.
 PON_USERSPACE_COMMIT="c5c145a5dd551d78ae6384627b3257d3809ffdff"
 if [ ! -d "./feeds/pon_userspace/.git" ]; then
     echo "::error::pon_userspace feed checkout is missing" >&2
