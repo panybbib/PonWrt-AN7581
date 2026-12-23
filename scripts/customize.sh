@@ -299,7 +299,7 @@ from pathlib import Path
 
 header = Path("feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h")
 source = header.read_text(encoding="utf-8")
-anchor = "#define AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS 60000\\n"
+anchor = "#define AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS 60000\n"
 definitions = {
     "AIROHA_XPON_REOPEN_DISCHARGE_MS": "1000",
     "AIROHA_XPON_REOPEN_MIN_MS": "5000",
@@ -314,7 +314,7 @@ import re
 missing = []
 for name, expected in definitions.items():
     matches = re.findall(
-        rf"^\\s*#define\\s+{re.escape(name)}\\s+(\\S+)\\s*$",
+        rf"^\s*#define\s+{re.escape(name)}\s+(\S+)\s*$",
         source,
         flags=re.MULTILINE,
     )
@@ -330,20 +330,20 @@ for name, expected in definitions.items():
 
 if missing:
     addition_by_name = {
-        "AIROHA_XPON_REOPEN_DISCHARGE_MS": "/* A real line close/open is the measured recovery for a wedged EPON LLID epoch. */\\n#define AIROHA_XPON_REOPEN_DISCHARGE_MS 1000\\n",
-        "AIROHA_XPON_REOPEN_MIN_MS": "/* Floor and retry backoff prevent an unrecoverable line from flapping continuously. */\\n#define AIROHA_XPON_REOPEN_MIN_MS       5000\\n",
-        "AIROHA_XPON_REOPEN_RETRY_MS": "#define AIROHA_XPON_REOPEN_RETRY_MS     30000\\n",
-        "AIROHA_XPON_REOPEN_RELOAD_AT": "/* Escalate to an optical frontend firmware reload on the third unsuccessful reopen. */\\n#define AIROHA_XPON_REOPEN_RELOAD_AT    3\\n",
-        "AIROHA_XPON_TX_DARK_MS": "/* A gate still dark after the measured warm-up interval is treated as wedged. */\\n#define AIROHA_XPON_TX_DARK_MS          5000\\n",
+        "AIROHA_XPON_REOPEN_DISCHARGE_MS": "/* A real line close/open is the measured recovery for a wedged EPON LLID epoch. */\n#define AIROHA_XPON_REOPEN_DISCHARGE_MS 1000\n",
+        "AIROHA_XPON_REOPEN_MIN_MS": "/* Floor and retry backoff prevent an unrecoverable line from flapping continuously. */\n#define AIROHA_XPON_REOPEN_MIN_MS       5000\n",
+        "AIROHA_XPON_REOPEN_RETRY_MS": "#define AIROHA_XPON_REOPEN_RETRY_MS     30000\n",
+        "AIROHA_XPON_REOPEN_RELOAD_AT": "/* Escalate to an optical frontend firmware reload on the third unsuccessful reopen. */\n#define AIROHA_XPON_REOPEN_RELOAD_AT    3\n",
+        "AIROHA_XPON_TX_DARK_MS": "/* A gate still dark after the measured warm-up interval is treated as wedged. */\n#define AIROHA_XPON_TX_DARK_MS          5000\n",
     }
     addition = "".join(addition_by_name[name] for name in definitions if name in missing)
-    source = source.replace(anchor, anchor + "\\n" + addition, 1)
+    source = source.replace(anchor, anchor + "\n" + addition, 1)
     header.write_text(source, encoding="utf-8")
 
 final_source = header.read_text(encoding="utf-8")
 for name, expected in definitions.items():
     matches = re.findall(
-        rf"^\\s*#define\\s+{re.escape(name)}\\s+(\\S+)\\s*$",
+        rf"^\s*#define\s+{re.escape(name)}\s+(\S+)\s*$",
         final_source,
         flags=re.MULTILINE,
     )
