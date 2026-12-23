@@ -54,6 +54,12 @@ Bump both package releases.
  airoha-xpon/src/airoha-xpon-private.h     |  70 +++-
  9 files changed, 594 insertions(+), 189 deletions(-)
 
+diff --git a/airoha-pon-frontends/Makefile b/airoha-pon-frontends/Makefile
+--- a/airoha-pon-frontends/Makefile
++++ b/airoha-pon-frontends/Makefile
+@@ -8 +8 @@
+-PKG_RELEASE:=14
++PKG_RELEASE:=15
 diff --git a/airoha-pon-frontends/src/airoha-en7572.c b/airoha-pon-frontends/src/airoha-en7572.c
 index db5f125..bf59429 100644
 --- a/airoha-pon-frontends/src/airoha-en7572.c
@@ -191,6 +197,12 @@ index db5f125..bf59429 100644
  	cancel_delayed_work(&en->ready_work);
  	if (en->tx_disable)
  		gpiod_set_value_cansleep(en->tx_disable, 1);
+diff --git a/airoha-xpon/Makefile b/airoha-xpon/Makefile
+--- a/airoha-xpon/Makefile
++++ b/airoha-xpon/Makefile
+@@ -9 +9 @@
+-PKG_RELEASE:=72
++PKG_RELEASE:=73
 diff --git a/airoha-xpon/src/airoha-xpon-diagnostics.c b/airoha-xpon/src/airoha-xpon-diagnostics.c
 index 6f99501..826f6e8 100644
 --- a/airoha-xpon/src/airoha-xpon-diagnostics.c
