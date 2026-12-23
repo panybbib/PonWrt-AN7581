@@ -127,11 +127,15 @@ index fb86a12..1cc5310 100644
  
  		airoha_xgpon_write(xpon, AIROHA_XGPON_FIFO_ERR_STS, U32_MAX);
  		airoha_xgpon_write(xpon, AIROHA_XGPON_TX_ERR_STS, U32_MAX);
-@@ -345,4 +369,0 @@
+@@ -345,8 +353,4 @@
+ 			atomic_set(&xpon->tx_resync_pending, 1);
+ 			mod_delayed_work(system_wq, &xpon->link_work, 0);
+ 		}
+-
 -		if (rx_mbi_threshold &&
 -		    (fifo_error & AIROHA_XGPON_FIFO_ERR_RX_MBI_OVERRUN_MASK))
 -			airoha_xpon_count_mbi_overrun(xpon);
--
+ 	}
 @@ -456,6 +484,7 @@ static int airoha_xpon_xgpon_start_control(struct airoha_xpon *xpon)
  	                           AIROHA_XGPON_INT_FIFO_ERROR);
  	xpon->xgpon_irq_enabled = true;
