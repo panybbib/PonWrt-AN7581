@@ -16,13 +16,17 @@ Subject: [PATCH] firewall4: harden hw flowtable device filtering
 ---
 --- a/root/usr/share/ucode/fw4.uc
 +++ b/root/usr/share/ucode/fw4.uc
-@@ -541,7 +541,21 @@ function is_l3_tun_device(dev) {
+@@ -541,7 +541,25 @@ function is_l3_tun_device(dev) {
  	let devtype = fs.readfile(`/sys/class/net/${dev}/type`);
  
  	return devtype != null && trim(devtype) == "65534";
  }
  
 +function is_hw_offload_unsupported_device(dev) {
++	/* Wildcard device selectors cannot be resolved through sysfs. */
++	if (index(dev, "*") >= 0)
++		return false;
++
 +	if (match(dev, /^(dae|veth|dummy|ifb|docker|vxlan)/))
 +		return true;
 +
@@ -46,7 +50,7 @@ Subject: [PATCH] firewall4: harden hw flowtable device filtering
  
  		// the same devices serve a hardware flowtable: the software path
  		// takes the flows the hardware does not
-@@ -608,10 +622,23 @@ resolve_offload_devices: function() {
+@@ -608,9 +622,22 @@ resolve_offload_devices: function() {
  		if (this.default_option("flow_offloading_hw") &&
  		    length(devices) && !nft_try_hw_offload(devices)) {
 -			this.warn('Hardware flow offloading unavailable, falling back to software offloading');
