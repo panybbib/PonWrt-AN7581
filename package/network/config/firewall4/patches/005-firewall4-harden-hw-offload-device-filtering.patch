@@ -1,53 +1,18 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: PonWrt Maintainer <noreply@ponwrt.local>
 Date: Wed, 16 Dec 2026 15:00:00 +0800
-Subject: [PATCH] firewall4: harden hw flowtable device filtering
+Subject: [PATCH] firewall4: isolate unsupported hardware flowtable devices
 
-1. Rely on the pinned firewall4 revision's existing sysfs uevent fallback
-   in resolve_lower_devices(), avoiding a duplicate devtype implementation.
-2. Restrict hardware flowtable devices to Ethernet (ARPHRD_ETHER=1) and
-   PPP (ARPHRD_PPP=512) while excluding virtual interfaces (dae*, veth*,
-   dummy*, ifb*, docker*, vxlan*) and non-Ethernet/PPP tunnels (6in4,
-   ds-lite, sit, gre, loopback, L3 TUN, transient vanished devices).
-3. If the aggregate nft_try_hw_offload(devices) probe fails, test devices
-   individually and drop only offending devices instead of silently
-   downgrading the entire flowtable to software offloading.
+If the aggregate nft_try_hw_offload(devices) probe fails, test devices
+individually and drop only offending devices instead of silently
+downgrading the entire flowtable to software offloading.
 
 ---
 --- a/root/usr/share/ucode/fw4.uc
 +++ b/root/usr/share/ucode/fw4.uc
-@@ -541,5 +541,22 @@ function is_l3_tun_device(dev) {
- 	let devtype = fs.readfile(`/sys/class/net/${dev}/type`);
- 
- 	return devtype != null && trim(devtype) == "65534";
- }
- 
-+function is_hw_offload_unsupported_device(dev) {
-+	/* Wildcard device selectors cannot be resolved through sysfs. */
-+	if (index(dev, "*") >= 0)
-+		return false;
-+
-+	if (match(dev, /^(dae|veth|dummy|ifb|docker|vxlan)/))
-+		return true;
-+
-+	let fd = fs.open(`/sys/class/net/${dev}/type`, "r");
-+	if (!fd)
-+		return true;
-+
-+	let dev_type = trim(fd.read("all"));
-+	fd.close();
-+
-+	return (dev_type != "1" && dev_type != "512");
-+}
-@@ -594,6 +608,6 @@ resolve_offload_devices: function() {
- 
- 		devices = sort(uniq(devices));
--		devices = filter(devices, dev => !is_l3_tun_device(dev));
-+		devices = filter(devices, dev => !is_hw_offload_unsupported_device(dev));
- 
+@@ -608,10 +608,25 @@ resolve_offload_devices: function() {
  		// the same devices serve a hardware flowtable: the software path
  		// takes the flows the hardware does not
-@@ -608,5 +625,20 @@ resolve_offload_devices: function() {
  		if (this.default_option("flow_offloading_hw") &&
  		    length(devices) && !nft_try_hw_offload(devices)) {
 +			let kept = [];
@@ -60,8 +25,8 @@ Subject: [PATCH] firewall4: harden hw flowtable device filtering
 +			}
 +
 +			if (!length(kept) || !nft_try_hw_offload(kept)) {
-+				this.warn('Hardware flow offloading unavailable, falling back to software offloading');
-+				this.state.defaults.flow_offloading_hw = false;
+ 			this.warn('Hardware flow offloading unavailable, falling back to software offloading');
+ 			this.state.defaults.flow_offloading_hw = false;
 +			} else {
 +				devices = kept;
 +			}
