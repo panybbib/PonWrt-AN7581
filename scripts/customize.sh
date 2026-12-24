@@ -301,7 +301,8 @@ for path in files:
     if not path.is_file():
         raise SystemExit(f"::error::Required PON Rust package Makefile missing: {path}")
 
-    text = path.read_text(encoding="utf-8")
+    original_text = path.read_text(encoding="utf-8")
+    text = original_text
     changed = False
 
     # Keep the target architecture constraint and add the conditional
@@ -368,7 +369,7 @@ for path in files:
     ):
         raise SystemExit(f"::error::PON Rust package normalization failed: {path}")
 
-    if changed or not skip_lines:
+    if text != original_text:
         path.write_text(text, encoding="utf-8")
         print(f"[OK] Enabled Cargo online fetch and normalized Rust metadata: {path}")
     else:
