@@ -142,10 +142,10 @@ jobs:
               core_include = "include $(INCLUDE_DIR)/rust-package.mk"
               skip_download = "PKG_SKIP_DOWNLOAD:=1"
               if source.count(old_include) == 1:
-                  source = source.replace(old_include, skip_download + "\\n" + core_include, 1)
+                  source = source.replace(old_include, skip_download + "\n" + core_include, 1)
               elif source.count(core_include) == 1:
                   if source.count(skip_download) == 0:
-                      source = source.replace(core_include, skip_download + "\\n" + core_include, 1)
+                      source = source.replace(core_include, skip_download + "\n" + core_include, 1)
               else:
                   raise SystemExit(f"::error::Unrecognized Rust helper include in {rel}")
 
