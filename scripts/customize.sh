@@ -388,8 +388,7 @@ for path in files:
     ):
         raise SystemExit(f"::error::Installed PON package metadata is stale: {installed}")
 
-echo = print
-echo("[OK] Both PON Rust packages declare libstd-rust and permit Cargo to fetch locked crates.")
+print("[OK] Both PON Rust packages declare libstd-rust and permit Cargo to fetch locked crates.")
 PY
 
 # 9. Re-index all feeds after importing pinned/local LuCI sources and fail
