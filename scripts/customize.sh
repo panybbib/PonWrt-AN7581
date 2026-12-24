@@ -272,8 +272,10 @@ bash "$GITHUB_WORKSPACE/scripts/prepare-zerotier.sh"
 python3 "$GITHUB_WORKSPACE/scripts/patch-luci-base-zh.py" "$PWD/feeds/luci"
 
 
-# 8.9 Normalize PON Rust package helper references after all feed installs.
-# ImmortalWrt provides rust-package.mk from the core include tree, not feeds/packages.
+# 8.9 Normalize PON Rust package metadata after all feed installs.
+# ImmortalWrt provides rust-package.mk from the core include tree. Rust binaries
+# dynamically link libstd-rust when RUST_PREFER_DYNAMIC is enabled, so their
+# runtime DEPENDS must use RUST_PKG_DEPENDS (not only RUST_ARCH_DEPENDS).
 python3 - <<'PY'
 from pathlib import Path
 
@@ -282,27 +284,65 @@ files = [
     Path("feeds/pon_userspace/airoha-ponctl/Makefile"),
 ]
 old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
+old_dep = "DEPENDS:=$(RUST_ARCH_DEPENDS)"
+new_dep = "DEPENDS:=$(RUST_PKG_DEPENDS)"
+
 for path in files:
     if not path.is_file():
         raise SystemExit(f"::error::Required PON Rust package Makefile missing: {path}")
+
     text = path.read_text(encoding="utf-8")
-    lines = text.splitlines(keepends=True)
     changed = False
-    for i, line in enumerate(lines):
+
+    # Keep the architecture constraint and add the conditional libstd-rust
+    # runtime dependency selected by the core Rust package helper.
+    if text.count(old_dep) == 1:
+        text = text.replace(old_dep, new_dep, 1)
+        changed = True
+    elif text.count(new_dep) != 1:
+        raise SystemExit(
+            f"::error::Expected one Rust runtime dependency expression in {path}"
+        )
+
+    lines = []
+    for line in text.splitlines(keepends=True):
         if "rust-package.mk" in line and "$(INCLUDE_DIR)/rust-package.mk" not in line:
-            lines[i] = "include $(INCLUDE_DIR)/rust-package.mk\n"
+            line = "include $(INCLUDE_DIR)/rust-package.mk\n"
             changed = True
         if "rust/host" in line:
-            lines[i] = line.replace("+rust/host", "").replace("rust/host", "")
+            line = line.replace("+rust/host", "").replace("rust/host", "")
             changed = True
+            if line.strip() == "PKG_BUILD_DEPENDS:=":
+                continue
+        lines.append(line)
+
     text = "".join(lines)
-    if "include $(INCLUDE_DIR)/rust-package.mk" not in text or "rust/host" in text:
-        raise SystemExit(f"::error::PON Rust helper normalization failed: {path}")
+    if (
+        text.count("include $(INCLUDE_DIR)/rust-package.mk") != 1
+        or text.count(new_dep) != 1
+        or old_dep in text
+        or "rust/host" in text
+    ):
+        raise SystemExit(f"::error::PON Rust package normalization failed: {path}")
+
     if changed:
         path.write_text(text, encoding="utf-8")
-        print(f"[OK] Normalized {path}")
+        print(f"[OK] Normalized Rust helper and libstd dependency: {path}")
     else:
-        print(f"[OK] {path} already uses the ImmortalWrt Rust helper")
+        print(f"[OK] {path} already uses the normalized Rust helper and dependency")
+
+    # package/feeds is the indexed package entry; verify it resolves to the
+    # same corrected metadata before prepare-tmpinfo refreshes package indexes.
+    installed = Path("package/feeds/pon_userspace") / path.relative_to("feeds/pon_userspace")
+    if not installed.is_file():
+        raise SystemExit(f"::error::Installed PON package entry is missing: {installed}")
+    installed_text = installed.read_text(encoding="utf-8")
+    if (
+        installed_text.count(new_dep) != 1
+        or "include $(INCLUDE_DIR)/rust-package.mk" not in installed_text
+        or "rust/host" in installed_text
+    ):
+        raise SystemExit(f"::error::Installed PON package metadata is stale: {installed}")
 PY
 
 # 9. Re-index all feeds after importing pinned/local LuCI sources and fail
