@@ -1,34 +1,45 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: PonWrt Maintainer <noreply@ponwrt.local>
 Date: Wed, 23 Dec 2026 08:00:00 +0800
-Subject: [PATCH] firewall4: exclude L3 TUN devices from flowtable
+Subject: [PATCH] firewall4: filter unsupported devices from flowtable
 
-Filter ARPHRD_NONE (type 65534) interfaces from the resolved flowtable
-device list. Apply the filter after resolving physical/lower devices and
-explicit zone devices, so both software and hardware flowtables use the
-same supported device set.
+Filter virtual and non-Ethernet/PPP devices before creating software or
+hardware flowtables. Keep wildcard selectors for kernel name-prefix support.
+This also excludes L3 TUN devices and transiently vanished interfaces.
 
+---
 --- a/root/usr/share/ucode/fw4.uc
 +++ b/root/usr/share/ucode/fw4.uc
-@@ -541,7 +541,13 @@ function nft_try_hw_offload(devices) {
+@@ -541,7 +541,25 @@ function nft_try_hw_offload(devices) {
  
  	return (rc == 0);
  }
  
-+function is_l3_tun_device(dev) {
-+	let devtype = fs.readfile(`/sys/class/net/${dev}/type`);
++function is_hw_offload_unsupported_device(dev) {
++	/* Wildcard device selectors cannot be resolved through sysfs. */
++	if (index(dev, "*") >= 0)
++		return false;
 +
-+	return devtype != null && trim(devtype) == "65534";
++	if (match(dev, /^(dae|veth|dummy|ifb|docker|vxlan)/))
++		return true;
++
++	let fd = fs.open(`/sys/class/net/${dev}/type`, "r");
++	if (!fd)
++		return true;
++
++	let dev_type = trim(fd.read("all"));
++	fd.close();
++
++	return (dev_type != "1" && dev_type != "512");
 +}
 +
  
  return {
- 	read_kernel_version: function() {
-@@ -594,6 +594,7 @@ resolve_offload_devices: function() {
+@@ -594,6 +612,7 @@ resolve_offload_devices: function() {
  						: use_prefix ? [ device.device ] : []));
  
  		devices = sort(uniq(devices));
-+		devices = filter(devices, dev => !is_l3_tun_device(dev));
++		devices = filter(devices, dev => !is_hw_offload_unsupported_device(dev));
  
  		// the same devices serve a hardware flowtable: the software path
  		// takes the flows the hardware does not
