@@ -46,7 +46,7 @@ jobs:
           ref: XG-040G-MD-UBI
 
       - name: Validate build preparation shell and embedded Python syntax
-          # Assert the ccache compiler check remains a valid two-command sequence.
+        # Assert the ccache compiler check remains a valid two-command sequence.
         run: |
           bash -n scripts/customize.sh
           python3 - <<'PY'
@@ -81,6 +81,8 @@ jobs:
           PY
           python3 -m py_compile scripts/normalize-pon-userspace-feed.py
           sh -n files/usr/bin/sb
+          sh -n files/usr/libexec/ponwrt-net-tuning.sh
+          ! grep -qiE 'honk|dae0' files/usr/libexec/ponwrt-net-tuning.sh
           for obsolete in package/honk package/luci-app-honk package/luci-lib-daeuniverse \
             files/usr/libexec/honk-ppe-gate.sh files/usr/bin/sb-honk files/usr/bin/sb-bonk; do
             [ ! -e "$obsolete" ] || { echo "::error::Retired Honk component remains: $obsolete"; exit 1; }
