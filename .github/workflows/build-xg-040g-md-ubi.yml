@@ -65,6 +65,7 @@ jobs:
                       f"::error::Embedded Python block {index} has invalid syntax: {error}"
                   )
           print(f"[OK] bash syntax and {len(blocks)} embedded Python blocks are valid")
+          PY
 
       - name: Resolve source commit
         id: src
@@ -107,7 +108,19 @@ jobs:
 
       - name: Update and install feeds
         run: |
-          ./scripts/feeds update -a
+          # Update every configured feed except pon_userspace; its Rust package
+          # Makefiles must be normalized before the feed index scans them.
+          ./scripts/feeds update packages luci routing telephony video pon_drivers
+          mkdir -p feeds
+          git clone --depth 1 https://github.com/pbs05/openwrt-pon-userspace.git feeds/pon_userspace
+          python3 scripts/normalize-pon-userspace-feed.py
+          ./scripts/feeds update -i pon_userspace
+          for pkg in airoha-pond airoha-ponctl; do
+            grep -qxF "Package: $pkg" feeds/pon_userspace.index || {
+              echo "::error::PON userspace metadata index is missing package: $pkg"
+              exit 1
+            }
+          done
           ./scripts/feeds install -a
 
       - name: Prepare custom packages
