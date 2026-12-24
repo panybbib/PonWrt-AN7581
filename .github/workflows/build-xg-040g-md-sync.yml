@@ -131,7 +131,10 @@ jobs:
       - name: Update feeds and prepare pinned PON Rust metadata
         run: |
           set -euo pipefail
-          ./scripts/feeds update -a
+          # Index every non-PON feed first. The PON userspace feed is deliberately
+          # excluded because its pinned Rust Makefiles must be normalized before
+          # OpenWrt scans them into pon_userspace.index.
+          ./scripts/feeds update packages luci routing telephony video pon_drivers
 
           PON_USERSPACE_COMMIT="c5c145a5dd551d78ae6384627b3257d3809ffdff"
           git -C ./feeds/pon_userspace fetch --depth=1 origin "$PON_USERSPACE_COMMIT"
@@ -185,6 +188,15 @@ jobs:
               path.write_text(source, encoding="utf-8")
               print(f"[OK] Prepared Rust metadata before feed indexing: {rel}")
           PY
+
+          # Generate the PON feed index only after both Rust Makefiles are fixed.
+          # -i skips the Git update and performs index generation for this feed only.
+          ./scripts/feeds update -i pon_userspace
+          test -s feeds/pon_userspace.index
+          if grep -Eq '^ERROR: please fix feeds/pon_userspace/(airoha-pon-daemons|airoha-ponctl)/Makefile' logs/feeds/pon_userspace/*/dump.txt 2>/dev/null; then
+            echo "::error::PON Rust metadata errors remain after the pre-index fix"
+            exit 1
+          fi
 
           ./scripts/feeds install -a
 
