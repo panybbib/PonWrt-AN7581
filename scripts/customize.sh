@@ -275,7 +275,8 @@ python3 "$GITHUB_WORKSPACE/scripts/patch-luci-base-zh.py" "$PWD/feeds/luci"
 # 8.9 Normalize PON Rust package metadata after all feed installs.
 # ImmortalWrt provides rust-package.mk from the core include tree. Rust binaries
 # dynamically link libstd-rust when RUST_PREFER_DYNAMIC is enabled, so their
-# runtime DEPENDS must use RUST_PKG_DEPENDS (not only RUST_ARCH_DEPENDS).
+# runtime DEPENDS must use RUST_PKG_DEPENDS. PKG_SKIP_DOWNLOAD disables the
+# helper's forced Cargo --offline mode because this feed has no complete vendor tree.
 python3 - <<'PY'
 from pathlib import Path
 
@@ -284,8 +285,17 @@ files = [
     Path("feeds/pon_userspace/airoha-ponctl/Makefile"),
 ]
 old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
+core_include = "include $(INCLUDE_DIR)/rust-package.mk"
 old_dep = "DEPENDS:=$(RUST_ARCH_DEPENDS)"
 new_dep = "DEPENDS:=$(RUST_PKG_DEPENDS)"
+skip_download = "PKG_SKIP_DOWNLOAD:=1"
+
+helper = Path("include/rust-package.mk")
+if not helper.is_file():
+    raise SystemExit("::error::ImmortalWrt core include/rust-package.mk is missing")
+helper_text = helper.read_text(encoding="utf-8")
+if "CARGO_PKG_ARGS = $(if $(PKG_SKIP_DOWNLOAD),,--offline)" not in helper_text:
+    raise SystemExit("::error::Rust helper Cargo offline-mode contract changed; review this fix")
 
 for path in files:
     if not path.is_file():
@@ -294,8 +304,8 @@ for path in files:
     text = path.read_text(encoding="utf-8")
     changed = False
 
-    # Keep the architecture constraint and add the conditional libstd-rust
-    # runtime dependency selected by the core Rust package helper.
+    # Keep the target architecture constraint and add the conditional
+    # libstd-rust runtime dependency selected by the core Rust package helper.
     if text.count(old_dep) == 1:
         text = text.replace(old_dep, new_dep, 1)
         changed = True
@@ -306,9 +316,14 @@ for path in files:
 
     lines = []
     for line in text.splitlines(keepends=True):
-        if "rust-package.mk" in line and "$(INCLUDE_DIR)/rust-package.mk" not in line:
-            line = "include $(INCLUDE_DIR)/rust-package.mk\n"
+        if old_include in line:
+            if line.strip() != old_include:
+                raise SystemExit(f"::error::Unexpected legacy Rust include syntax in {path}")
+            line = core_include + "\n"
             changed = True
+        elif "rust-package.mk" in line and core_include not in line:
+            raise SystemExit(f"::error::Unrecognized Rust helper include in {path}")
+
         if "rust/host" in line:
             line = line.replace("+rust/host", "").replace("rust/host", "")
             changed = True
@@ -317,19 +332,47 @@ for path in files:
         lines.append(line)
 
     text = "".join(lines)
+    if text.count(core_include) != 1:
+        raise SystemExit(f"::error::Expected exactly one core Rust helper include in {path}")
+
+    # Reinsert one canonical flag immediately before the core helper include.
+    # This makes rust-package.mk omit --offline so Cargo can fetch locked crates.
+    skip_lines = [line for line in text.splitlines(keepends=True)
+                  if line.strip() == skip_download]
+    other_skip_lines = [
+        line for line in text.splitlines()
+        if line.strip().startswith("PKG_SKIP_DOWNLOAD") and line.strip() != skip_download
+    ]
+    if other_skip_lines:
+        raise SystemExit(f"::error::Unexpected PKG_SKIP_DOWNLOAD value in {path}")
+    if len(skip_lines) > 1:
+        raise SystemExit(f"::error::Duplicate {skip_download} in {path}")
+
+    lines = [line for line in text.splitlines(keepends=True)
+             if line.strip() != skip_download]
+    include_index = next(
+        (i for i, line in enumerate(lines) if line.strip() == core_include),
+        None,
+    )
+    if include_index is None:
+        raise SystemExit(f"::error::Core Rust helper include disappeared in {path}")
+    lines.insert(include_index, skip_download + "\n")
+    text = "".join(lines)
+
     if (
-        text.count("include $(INCLUDE_DIR)/rust-package.mk") != 1
+        text.count(core_include) != 1
+        or text.count(skip_download) != 1
         or text.count(new_dep) != 1
         or old_dep in text
         or "rust/host" in text
     ):
         raise SystemExit(f"::error::PON Rust package normalization failed: {path}")
 
-    if changed:
+    if changed or not skip_lines:
         path.write_text(text, encoding="utf-8")
-        print(f"[OK] Normalized Rust helper and libstd dependency: {path}")
+        print(f"[OK] Enabled Cargo online fetch and normalized Rust metadata: {path}")
     else:
-        print(f"[OK] {path} already uses the normalized Rust helper and dependency")
+        print(f"[OK] {path} already uses normalized Rust metadata and Cargo online fetch")
 
     # package/feeds is the indexed package entry; verify it resolves to the
     # same corrected metadata before prepare-tmpinfo refreshes package indexes.
@@ -338,11 +381,15 @@ for path in files:
         raise SystemExit(f"::error::Installed PON package entry is missing: {installed}")
     installed_text = installed.read_text(encoding="utf-8")
     if (
-        installed_text.count(new_dep) != 1
-        or "include $(INCLUDE_DIR)/rust-package.mk" not in installed_text
+        installed_text.count(core_include) != 1
+        or installed_text.count(skip_download) != 1
+        or installed_text.count(new_dep) != 1
         or "rust/host" in installed_text
     ):
         raise SystemExit(f"::error::Installed PON package metadata is stale: {installed}")
+
+echo = print
+echo("[OK] Both PON Rust packages declare libstd-rust and permit Cargo to fetch locked crates.")
 PY
 
 # 9. Re-index all feeds after importing pinned/local LuCI sources and fail
