@@ -22,7 +22,7 @@ define Package/autocore
   DEPENDS:=@(aarch64||arm||i386||i686||x86_64) \
     +TARGET_bcm27xx:bcm27xx-utils \
     +TARGET_bcm53xx:nvram \
-    +TARGET_x86:ethtool \
+    +TARGET_x86:ethtool
 endef
 
 define Build/Compile
