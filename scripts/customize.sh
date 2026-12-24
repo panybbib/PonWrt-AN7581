@@ -163,6 +163,13 @@ for rel in (
     elif new_include not in text:
         raise SystemExit(f"::error::Unrecognized Rust include in {rel}")
 
+    old_runtime_dep = "DEPENDS:=$(RUST_ARCH_DEPENDS)"
+    new_runtime_dep = "DEPENDS:=$(RUST_PKG_DEPENDS)"
+    if text.count(old_runtime_dep) == 1:
+        text = text.replace(old_runtime_dep, new_runtime_dep, 1)
+    elif text.count(new_runtime_dep) != 1:
+        raise SystemExit(f"::error::Rust runtime dependency is missing or ambiguous in {rel}")
+
     if rel.endswith("airoha-pon-daemons/Makefile"):
         old_release = "PKG_RELEASE:=5"
         new_release = "PKG_RELEASE:=6"
@@ -220,6 +227,12 @@ for name in ("airoha-pon-daemons", "airoha-ponctl"):
         lines = [line for line in text.splitlines(keepends=True)
                  if line.strip() != "PKG_BUILD_DEPENDS:=rust/host"]
         text = "".join(lines)
+        old_runtime_dep = "DEPENDS:=$(RUST_ARCH_DEPENDS)"
+        new_runtime_dep = "DEPENDS:=$(RUST_PKG_DEPENDS)"
+        if text.count(old_runtime_dep) == 1:
+            text = text.replace(old_runtime_dep, new_runtime_dep, 1)
+        elif text.count(new_runtime_dep) != 1:
+            raise SystemExit(f"::error::Rust runtime dependency is missing or ambiguous in {path}")
         if "rust/host" in text or "include $(INCLUDE_DIR)/rust-package.mk" not in text:
             raise SystemExit(f"::error::PON Rust metadata not corrected in {path}")
         path.write_text(text, encoding="utf-8")
