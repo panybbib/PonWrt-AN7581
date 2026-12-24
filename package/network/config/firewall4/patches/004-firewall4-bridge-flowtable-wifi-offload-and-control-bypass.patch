@@ -51,7 +51,7 @@ Subject: [PATCH] firewall4: include Wi-Fi APs in bridge flowtable and bypass mDN
  		}
  
 -		return sort(uniq(bridge_devs));
-+		return filter(sort(uniq(bridge_devs)), dev => !is_l3_tun_device(dev) && !match(dev, /^pon[0-9]/));
++		return filter(sort(uniq(bridge_devs)), dev => !is_hw_offload_unsupported_device(dev) && !match(dev, /^pon[0-9]/));
  	},
  
  	read_state: function() {
