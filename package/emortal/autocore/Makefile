@@ -23,7 +23,6 @@ define Package/autocore
     +TARGET_bcm27xx:bcm27xx-utils \
     +TARGET_bcm53xx:nvram \
     +TARGET_x86:ethtool \
-    +TARGET_x86:lm-sensors
 endef
 
 define Build/Compile

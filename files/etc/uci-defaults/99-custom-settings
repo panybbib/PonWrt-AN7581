@@ -37,8 +37,12 @@ set firewall.@defaults[0].fullcone='0'
 commit firewall
 UCIEOF
 fi
-# 清理旧版 Honk gate、重复 MSS include 与代理 zone 残留
+# 清理旧固件遗留的代理 PPE gate、重复 MSS include 与代理 zone；保留旧配置迁移清理
 uci -q delete firewall.honk_ppe_gate 2>/dev/null || true
+CRON_FILE=/etc/crontabs/root
+if [ -f "$CRON_FILE" ]; then
+    sed -i '/\/usr\/bin\/sb-honk update/d' "$CRON_FILE"
+fi
 uci -q delete firewall.mss_clamp 2>/dev/null || true
 uci -q delete firewall.proxy 2>/dev/null || true
 uci -q delete firewall.lan_proxy 2>/dev/null || true

@@ -7,9 +7,14 @@ set -euo pipefail
 # - QWRT Optional: Samba4, GecoosAC, WOL Ultra
 # - Kahen Essence: Temperature RPC (/sbin/tempinfo), Footstrap Theme, Clean Feeds
 # - LeoooChen Essence: Line-rate PPPoE / XG-PON offload & High Throughput Buffers
-# - Honk eBPF: Zero-copy transparent proxy (Tailscale core removed; runtime dependencies retained)
+# - Optional Sing-Box management helper; no proxy runtime core is bundled by default
 
 echo "=== [PonWrt] Preparing build dependencies and custom packages ==="
+# This XG-040G-MD-only branch must not stage the retired Honk runtime or LuCI packages.
+for obsolete in package/honk package/luci-app-honk package/luci-lib-daeuniverse \
+  files/usr/libexec/honk-ppe-gate.sh files/usr/bin/sb-honk files/usr/bin/sb-bonk; do
+    [ ! -e "$obsolete" ] || { echo "::error::Retired Honk component is present: $obsolete"; exit 1; }
+done
 # Pin and stage the reviewed per-client HQoS LuCI application from the AN7581 reference.
 # The package is adapted to open-source TC interfaces; CPU/IFB must never toggle PPE offload.
 HQOS_REPO="https://github.com/coolsnowwolf/luci"
@@ -49,7 +54,7 @@ fi
 
 # 2. 清理历史遗留 Momo 组件
 rm -rf ./package/luci-app-momo 2>/dev/null || true
-echo "[OK] Momo package removed, Honk ready"
+echo "[OK] Momo removed; proxy runtime packages are excluded from XG-040G-MD"
 
 # 3. 集成 Kahen 精华：luci-theme-footstrap (轻量响应式主题)
 if [ ! -d "./package/luci-theme-footstrap" ]; then

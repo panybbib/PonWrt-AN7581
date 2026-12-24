@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; -dumpversion'
+  CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; %compiler% -dumpversion'
   CCACHE_MAXSIZE: 4G
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   BUILD_CACHE_PREFIX: ponwrt-build-xg040gmd-ubi
@@ -46,6 +46,7 @@ jobs:
           ref: XG-040G-MD-UBI
 
       - name: Validate build preparation shell and embedded Python syntax
+          # Assert the ccache compiler check remains a valid two-command sequence.
         run: |
           bash -n scripts/customize.sh
           python3 - <<'PY'
@@ -79,6 +80,12 @@ jobs:
           )
           PY
           python3 -m py_compile scripts/normalize-pon-userspace-feed.py
+          sh -n files/usr/bin/sb
+          for obsolete in package/honk package/luci-app-honk package/luci-lib-daeuniverse \
+            files/usr/libexec/honk-ppe-gate.sh files/usr/bin/sb-honk files/usr/bin/sb-bonk; do
+            [ ! -e "$obsolete" ] || { echo "::error::Retired Honk component remains: $obsolete"; exit 1; }
+          done
+          grep -qxF "  CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; %compiler% -dumpversion'" .github/workflows/build-xg-040g-md-ubi.yml
 
       - name: Resolve source commit
         id: src
