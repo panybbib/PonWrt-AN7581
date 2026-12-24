@@ -55,8 +55,6 @@ jobs:
 
           source = Path("scripts/customize.sh").read_text(encoding="utf-8")
           blocks = re.findall(r"python3 - <<'PY'\n(.*?)\nPY(?:\n|$)", source, re.S)
-          if not blocks:
-              raise SystemExit("::error::No embedded Python blocks found in customize.sh")
           for index, block in enumerate(blocks, 1):
               try:
                   ast.parse(block, filename=f"customize.sh:python-block-{index}")
@@ -64,7 +62,21 @@ jobs:
                   raise SystemExit(
                       f"::error::Embedded Python block {index} has invalid syntax: {error}"
                   )
-          print(f"[OK] bash syntax and {len(blocks)} embedded Python blocks are valid")
+
+          # PON Rust metadata normalization is maintained as a standalone
+          # script, not an embedded heredoc in customize.sh.
+          helper = Path("scripts/normalize-pon-userspace-feed.py")
+          if not helper.is_file():
+              raise SystemExit("::error::PON feed normalization script is missing")
+          try:
+              ast.parse(helper.read_text(encoding="utf-8"), filename=str(helper))
+          except SyntaxError as error:
+              raise SystemExit(f"::error::PON feed normalization script has invalid syntax: {error}")
+
+          print(
+              f"[OK] bash syntax, {len(blocks)} embedded Python block(s), "
+              "and standalone PON normalization script are valid"
+          )
           PY
           python3 -m py_compile scripts/normalize-pon-userspace-feed.py
 
