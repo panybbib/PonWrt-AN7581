@@ -156,12 +156,16 @@ for rel in (
     text = path.read_text(encoding="utf-8")
     old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
     new_include = "include $(INCLUDE_DIR)/rust-package.mk"
-    if old_include in text:
-        if text.count(old_include) != 1:
-            raise SystemExit(f"::error::Unexpected Rust include count in {rel}")
-        text = text.replace(old_include, new_include, 1)
-    elif new_include not in text:
-        raise SystemExit(f"::error::Unrecognized Rust include in {rel}")
+    skip_download = "PKG_SKIP_DOWNLOAD:=1"
+    if text.count(old_include) == 1:
+        text = text.replace(old_include, skip_download + "\\n" + new_include, 1)
+    elif text.count(new_include) == 1:
+        if text.count(skip_download) == 0:
+            text = text.replace(new_include, skip_download + "\\n" + new_include, 1)
+    else:
+        raise SystemExit(f"::error::Unrecognized or ambiguous Rust include in {rel}")
+    if text.count(new_include) != 1 or text.count(skip_download) != 1:
+        raise SystemExit(f"::error::Core Rust helper/offline mode metadata invalid in {rel}")
 
     old_runtime_dep = "DEPENDS:=$(RUST_ARCH_DEPENDS)"
     new_runtime_dep = "DEPENDS:=$(RUST_PKG_DEPENDS)"
@@ -220,10 +224,16 @@ for name in ("airoha-pon-daemons", "airoha-ponctl"):
         if not path.is_file():
             raise SystemExit(f"::error::Installed PON Rust package Makefile missing: {path}")
         text = path.read_text(encoding="utf-8")
-        text = text.replace(
-            "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk",
-            "include $(INCLUDE_DIR)/rust-package.mk",
-        )
+        old_include = "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk"
+        new_include = "include $(INCLUDE_DIR)/rust-package.mk"
+        skip_download = "PKG_SKIP_DOWNLOAD:=1"
+        if text.count(old_include) == 1:
+            text = text.replace(old_include, skip_download + "\\n" + new_include, 1)
+        elif text.count(new_include) == 1:
+            if text.count(skip_download) == 0:
+                text = text.replace(new_include, skip_download + "\\n" + new_include, 1)
+        else:
+            raise SystemExit(f"::error::Rust helper include missing or ambiguous in {path}")
         lines = [line for line in text.splitlines(keepends=True)
                  if line.strip() != "PKG_BUILD_DEPENDS:=rust/host"]
         text = "".join(lines)
@@ -233,7 +243,12 @@ for name in ("airoha-pon-daemons", "airoha-ponctl"):
             text = text.replace(old_runtime_dep, new_runtime_dep, 1)
         elif text.count(new_runtime_dep) != 1:
             raise SystemExit(f"::error::Rust runtime dependency is missing or ambiguous in {path}")
-        if "rust/host" in text or "include $(INCLUDE_DIR)/rust-package.mk" not in text:
+        if (
+            "rust/host" in text
+            or text.count("include $(INCLUDE_DIR)/rust-package.mk") != 1
+            or text.count("PKG_SKIP_DOWNLOAD:=1") != 1
+            or text.count("DEPENDS:=$(RUST_PKG_DEPENDS)") != 1
+        ):
             raise SystemExit(f"::error::PON Rust metadata not corrected in {path}")
         path.write_text(text, encoding="utf-8")
         print(f"[OK] Verified corrected Rust metadata: {path}")
