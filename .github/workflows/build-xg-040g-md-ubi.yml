@@ -66,6 +66,7 @@ jobs:
                   )
           print(f"[OK] bash syntax and {len(blocks)} embedded Python blocks are valid")
           PY
+          python3 -m py_compile scripts/normalize-pon-userspace-feed.py
 
       - name: Resolve source commit
         id: src
@@ -162,6 +163,14 @@ jobs:
             printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           fi
           make defconfig
+          # Fail immediately if defconfig drops the explicit non-SNAPSHOT release tag.
+          for expected in 'CONFIG_IMAGEOPT=y' 'CONFIG_VERSIONOPT=y' 'CONFIG_VERSION_NUMBER="2026.12"'; do
+            grep -qxF "$expected" .config || {
+              echo "::error::Required firmware version setting missing after defconfig: $expected"
+              exit 1
+            }
+          done
+          echo '[OK] Firmware version is explicitly set to 2026.12 (non-SNAPSHOT)'
           # Validate the complete Rust Kconfig parent -> choice -> implementation chain.
           for symbol in CONFIG_RUST_TOOLCHAINOPTS CONFIG_RUST_TOOLCHAIN_PREBUILT \
             CONFIG_USE_RUST_PREBUILT CONFIG_USE_RUST_TOOLCHAIN; do
