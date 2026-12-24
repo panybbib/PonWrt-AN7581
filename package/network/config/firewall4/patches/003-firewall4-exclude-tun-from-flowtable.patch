@@ -10,7 +10,7 @@ This also excludes L3 TUN devices and transiently vanished interfaces.
 ---
 --- a/root/usr/share/ucode/fw4.uc
 +++ b/root/usr/share/ucode/fw4.uc
-@@ -541,7 +541,25 @@ function nft_try_hw_offload(devices) {
+@@ -541,6 +541,24 @@ function nft_try_hw_offload(devices) {
  
  	return (rc == 0);
  }
