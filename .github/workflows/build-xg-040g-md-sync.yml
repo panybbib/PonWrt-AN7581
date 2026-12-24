@@ -137,6 +137,9 @@ jobs:
           ./scripts/feeds update packages luci routing telephony video pon_drivers
 
           PON_USERSPACE_COMMIT="c5c145a5dd551d78ae6384627b3257d3809ffdff"
+          PON_USERSPACE_URL="$(awk '$1 == "src-git" && $2 == "pon_userspace" { print $3; exit }' feeds.conf.default)"
+          test -n "$PON_USERSPACE_URL"
+          git clone --filter=blob:none --no-checkout "$PON_USERSPACE_URL" ./feeds/pon_userspace
           git -C ./feeds/pon_userspace fetch --depth=1 origin "$PON_USERSPACE_COMMIT"
           git -C ./feeds/pon_userspace checkout --detach "$PON_USERSPACE_COMMIT"
           test "$(git -C ./feeds/pon_userspace rev-parse HEAD)" = "$PON_USERSPACE_COMMIT"
@@ -191,12 +194,18 @@ jobs:
 
           # Generate the PON feed index only after both Rust Makefiles are fixed.
           # -i skips the Git update and performs index generation for this feed only.
-          ./scripts/feeds update -i pon_userspace
+          ./scripts/feeds update -i pon_userspace 2>&1 | tee /tmp/pon-userspace-index.log
           test -s feeds/pon_userspace.index
-          if grep -Eq '^ERROR: please fix feeds/pon_userspace/(airoha-pon-daemons|airoha-ponctl)/Makefile' logs/feeds/pon_userspace/*/dump.txt 2>/dev/null; then
+          if grep -Eq '^ERROR: please fix feeds/pon_userspace/(airoha-pon-daemons|airoha-ponctl)/Makefile' /tmp/pon-userspace-index.log; then
             echo "::error::PON Rust metadata errors remain after the pre-index fix"
             exit 1
           fi
+          for package in airoha-pon-daemons airoha-ponctl; do
+            grep -Fq "Package: $package" feeds/pon_userspace.index || {
+              echo "::error::PON package missing from regenerated feed index: $package"
+              exit 1
+            }
+          done
 
           ./scripts/feeds install -a
 
