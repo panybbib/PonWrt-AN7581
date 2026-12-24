@@ -1,5 +1,5 @@
 #!/bin/sh
-# PonWrt (Airoha AN7581) 单一网络调优配置源（对齐 Telegram 原版 + Honk/IPTV 兼容）
+# PonWrt (Airoha AN7581) 单一网络调优配置源（IPTV 兼容）
 
 # 若无线接口未开启 AP 隔离与 M2U，同步关闭网桥端口 m2u 与 hairpin，消除 mDNS/组播双份空口回环
 tune_wlan_brport() {
@@ -24,7 +24,7 @@ tune_netdev() {
     [ -n "$dev" ] && [ -d "/sys/class/net/$dev" ] || return 0
 
     case "$dev" in
-        eth0|pon0|lan1|lan2|lan3|lan4|phy0-ap0|pppoe-wan|dae0|pon0.*|br-iptv|tailscale0|br-lan)
+        eth0|pon0|lan1|lan2|lan3|lan4|phy0-ap0|pppoe-wan|pon0.*|br-iptv|tailscale0|br-lan)
             # 其余接口保持关闭软件 RPS，避免跨核分发破坏 NPU/WED/PPE 缓存亲和性
             for q in /sys/class/net/"$dev"/queues/rx-*; do
                 [ -f "$q/rps_cpus" ] && echo "0" > "$q/rps_cpus" 2>/dev/null || true
@@ -143,7 +143,7 @@ done
 for p in $(pgrep hostapd 2>/dev/null); do
     echo -500 > "/proc/$p/oom_score_adj" 2>/dev/null || true
 done
-# 先确保 cgroup v2 memory 控制器已沿 services 层级逐级激活（避免 S95done 早于 S99honk 执行时写 memory.* 报错）
+# 先沿 services 层级激活 cgroup v2 memory 控制器，再应用 Tailscale 的可选内存限制。
 if grep -qsw memory /sys/fs/cgroup/cgroup.controllers 2>/dev/null; then
     mkdir -p /sys/fs/cgroup/services
     for cg in /sys/fs/cgroup /sys/fs/cgroup/services; do
@@ -165,13 +165,5 @@ if command -v tailscale >/dev/null 2>&1; then
         fi
     fi
     tailscale set --accept-routes=false 2>/dev/null || true
-fi
-if [ -d /sys/fs/cgroup/services/honk ]; then
-    echo max > /sys/fs/cgroup/services/honk/memory.high 2>/dev/null || true
-    echo 301989888 > /sys/fs/cgroup/services/honk/memory.max 2>/dev/null || true
-    if [ -d /sys/fs/cgroup/services/honk/honk ]; then
-        echo max > /sys/fs/cgroup/services/honk/honk/memory.high 2>/dev/null || true
-        echo 301989888 > /sys/fs/cgroup/services/honk/honk/memory.max 2>/dev/null || true
-    fi
 fi
 exit 0

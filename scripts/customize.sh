@@ -7,7 +7,7 @@ set -euo pipefail
 # - QWRT Optional: Samba4, GecoosAC, WOL Ultra
 # - Kahen Essence: Temperature RPC (/sbin/tempinfo), Footstrap Theme, Clean Feeds
 # - LeoooChen Essence: Line-rate PPPoE / XG-PON offload & High Throughput Buffers
-# - Honk eBPF: Zero-copy transparent proxy (Tailscale core removed; runtime dependencies retained)
+# - Proxy runtime packages are optional and excluded from the default XG-040G-MD image
 
 echo "=== [PonWrt] Preparing build dependencies and custom packages ==="
 
@@ -21,7 +21,7 @@ fi
 
 # 2. 清理历史遗留 Momo 组件
 rm -rf ./package/luci-app-momo 2>/dev/null || true
-echo "[OK] Momo package removed, Honk ready"
+echo "[OK] Momo package removed; proxy runtime packages remain optional"
 
 # 3. 集成 Kahen 精华：luci-theme-footstrap (轻量响应式主题)
 if [ ! -d "./package/luci-theme-footstrap" ]; then

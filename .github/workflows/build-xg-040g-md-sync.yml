@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; -dumpversion'
+  CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; %compiler% -dumpversion'
   CCACHE_MAXSIZE: 4G
   CCACHE_DIR: ${{ github.workspace }}/.ccache
   BUILD_CACHE_PREFIX: ponwrt-build-xg040gmd-sync
@@ -66,6 +66,28 @@ jobs:
                   )
           print(f"[OK] bash syntax and {len(blocks)} embedded Python blocks are valid")
           PY
+          sh -n files/usr/bin/sb
+          sh -n files/usr/libexec/ponwrt-net-tuning.sh
+          for obsolete in \
+            package/honk package/luci-app-honk package/luci-lib-daeuniverse \
+            package/emortal/autosamba package/emortal/default-settings \
+            files/usr/libexec/honk-ppe-gate.sh files/usr/bin/sb-honk files/usr/bin/sb-bonk; do
+            if [ -e "$obsolete" ]; then
+              echo "::error::Retired package/runtime path remains: $obsolete"
+              exit 1
+            fi
+          done
+          if grep -Eqi 'honk|dae0' files/usr/libexec/ponwrt-net-tuning.sh; then
+            echo "::error::Retired Honk/dae0 tuning reference remains"
+            exit 1
+          fi
+          grep -Fqx "  CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; %compiler% -dumpversion'" .github/workflows/build-xg-040g-md-sync.yml || {
+            echo "::error::Malformed ccache compiler-check"; exit 1;
+          }
+          grep -Fq 'define Build/gzip' include/image-commands.mk || {
+            echo "::error::Build/gzip image helper is missing"; exit 1;
+          }
+          echo "[OK] Sing-Box helper, retired Honk paths, ccache check and gzip image helper validated"
 
       - name: Resolve source commit
         id: src
@@ -343,7 +365,7 @@ jobs:
           for package in kmod-veth kmod-sched-bpf bpftool-minimal pciutils coremark \
             kmod-nfnetlink-queue kmod-nft-queue kmod-ipt-nfqueue yq \
             ucode-mod-nl80211 ucode-mod-rtnl kmod-udptunnel4 kmod-udptunnel6 \
-            kmod-wireguard honk luci-app-honk luci-lib-daeuniverse \
+            kmod-wireguard \
             v2ray-geoip v2ray-geosite sing-box momo tailscale; do
             if grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
               echo "::error::UBI-excluded package unexpectedly enabled: ${package}"
