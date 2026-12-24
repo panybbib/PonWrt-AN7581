@@ -158,10 +158,10 @@ for rel in (
     new_include = "include $(INCLUDE_DIR)/rust-package.mk"
     skip_download = "PKG_SKIP_DOWNLOAD:=1"
     if text.count(old_include) == 1:
-        text = text.replace(old_include, skip_download + "\\n" + new_include, 1)
+        text = text.replace(old_include, skip_download + "\n" + new_include, 1)
     elif text.count(new_include) == 1:
         if text.count(skip_download) == 0:
-            text = text.replace(new_include, skip_download + "\\n" + new_include, 1)
+            text = text.replace(new_include, skip_download + "\n" + new_include, 1)
     else:
         raise SystemExit(f"::error::Unrecognized or ambiguous Rust include in {rel}")
     if text.count(new_include) != 1 or text.count(skip_download) != 1:
@@ -228,10 +228,10 @@ for name in ("airoha-pon-daemons", "airoha-ponctl"):
         new_include = "include $(INCLUDE_DIR)/rust-package.mk"
         skip_download = "PKG_SKIP_DOWNLOAD:=1"
         if text.count(old_include) == 1:
-            text = text.replace(old_include, skip_download + "\\n" + new_include, 1)
+            text = text.replace(old_include, skip_download + "\n" + new_include, 1)
         elif text.count(new_include) == 1:
             if text.count(skip_download) == 0:
-                text = text.replace(new_include, skip_download + "\\n" + new_include, 1)
+                text = text.replace(new_include, skip_download + "\n" + new_include, 1)
         else:
             raise SystemExit(f"::error::Rust helper include missing or ambiguous in {path}")
         lines = [line for line in text.splitlines(keepends=True)
