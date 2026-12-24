@@ -131,6 +131,11 @@ jobs:
               if not path.is_file():
                   raise SystemExit(f"::error::PON Rust package Makefile missing: {rel}")
               source = path.read_text(encoding="utf-8")
+              old_dep = "DEPENDS:=$(RUST_ARCH_DEPENDS)"
+              new_dep = "DEPENDS:=$(RUST_PKG_DEPENDS)"
+              if source.count(old_dep) != 1:
+                  raise SystemExit(f"::error::Expected one Rust runtime dependency line in {rel}")
+              source = source.replace(old_dep, new_dep, 1)
               source = source.replace(
                   "include $(TOPDIR)/feeds/packages/lang/rust/rust-package.mk",
                   "include $(INCLUDE_DIR)/rust-package.mk",
