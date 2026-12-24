@@ -241,7 +241,7 @@ index c36f044..9b81d24 100644
  		this.state.defaults = defs;
  	},
  
-@@ -2299,12 +2378,26 @@ return {
+@@ -2299,11 +2378,26 @@ return {
  		zone.related_subnets = related_subnets;
  		zone.related_physdevs = related_physdevs;
  		zone.related_l3devs = related_l3devs;
