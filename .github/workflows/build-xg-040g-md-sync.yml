@@ -84,6 +84,14 @@ jobs:
           grep -Fqx "  CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; %compiler% -dumpversion'" .github/workflows/build-xg-040g-md-sync.yml || {
             echo "::error::Malformed ccache compiler-check"; exit 1;
           }
+          # This branch uses ImmortalWrt's in-tree prebuilt Rust toolchain;
+          # no packages-feed rust/host source package is part of this build.
+          grep -Fqx 'RUST_PKG_BUILD_DEPENDS:=USE_RUST_TOOLCHAIN:libstd-rust' include/rust-values.mk || {
+            echo "::error::Rust package helper still references an invalid host-feed fallback"; exit 1;
+          }
+          grep -Fqx 'RUST_HOST_BUILD_DEPENDS:=' include/rust-values.mk || {
+            echo "::error::Rust host helper still references an unavailable rust/host feed source"; exit 1;
+          }
           grep -Fq 'define Build/gzip' include/image-commands.mk || {
             echo "::error::Build/gzip image helper is missing"; exit 1;
           }
@@ -131,10 +139,12 @@ jobs:
       - name: Update feeds and prepare pinned PON Rust metadata
         run: |
           set -euo pipefail
-          # Index every non-PON feed first. The PON userspace feed is deliberately
-          # excluded because its pinned Rust Makefiles must be normalized before
-          # OpenWrt scans them into pon_userspace.index.
-          ./scripts/feeds update packages luci routing telephony video pon_drivers
+          # Index the feeds used by the AN7581 router profile. The profile has
+          # CONFIG_FEED_video disabled and contains no Qt/video packages, so do
+          # not clone/index that unrelated feed or its stale Qt6 subpackage refs.
+          # The PON userspace feed is handled separately because its pinned Rust
+          # Makefiles must be normalized before OpenWrt scans them.
+          ./scripts/feeds update packages luci routing telephony pon_drivers
 
           PON_USERSPACE_COMMIT="c5c145a5dd551d78ae6384627b3257d3809ffdff"
           PON_USERSPACE_URL="$(awk '$1 == "src-git" && $2 == "pon_userspace" { print $3; exit }' feeds.conf.default)"
@@ -196,7 +206,7 @@ jobs:
           # -i skips the Git update and performs index generation for this feed only.
           ./scripts/feeds update -i pon_userspace 2>&1 | tee /tmp/pon-userspace-index.log
           test -s feeds/pon_userspace.index
-          if grep -Eq '^ERROR: please fix feeds/pon_userspace/(airoha-pon-daemons|airoha-ponctl)/Makefile' /tmp/pon-userspace-index.log; then
+          if grep -Eq 'ERROR: please fix feeds/pon_userspace/(airoha-pon-daemons|airoha-ponctl)/Makefile' /tmp/pon-userspace-index.log; then
             echo "::error::PON Rust metadata errors remain after the pre-index fix"
             exit 1
           fi
