@@ -708,6 +708,161 @@ PY
 
 
 
+# PON multicast GEM policy: preserve current IPTV behavior by default;
+# AUTO/OFF remain explicit operator choices exposed in /etc/config/pon and LuCI.
+python3 - <<'PY'
+from pathlib import Path
+
+def replace_once(path, old, new, label):
+    source = path.read_text(encoding="utf-8")
+    count = source.count(old)
+    if count == 1:
+        source = source.replace(old, new, 1)
+    elif count == 0 and new in source:
+        pass
+    else:
+        raise SystemExit(
+            f"::error::Unexpected {label} anchor count in {path}: {count}"
+        )
+    path.write_text(source, encoding="utf-8")
+
+root = Path("feeds/pon_userspace")
+config = root / "airoha-ponctl/files/pon.config"
+init = root / "airoha-ponctl/files/pon.init"
+luci = root / "luci-app-pon/htdocs/luci-static/resources/view/pon/config.js"
+
+for path in (config, init, luci):
+    if not path.is_file():
+        raise SystemExit(f"::error::Required PON multicast integration file missing: {path}")
+
+# Existing devices retain the current IPTV receive behavior unless AUTO/OFF is
+# explicitly selected. An absent option on an upgraded /etc/config/pon uses ON.
+replace_once(
+    config,
+    "\toption reopen_on_boot '1'\n",
+    "\toption reopen_on_boot '1'\n"
+    "\t# Keep shared IPTV multicast GEMs enabled until AUTO has been validated.\n"
+    "\toption multicast_gem_rx 'on'\n",
+    "PON config multicast default",
+)
+
+helper = """apply_multicast_gem_rx() {
+\tlocal device="$1"
+\tlocal setting="$2"
+\tlocal dev_path="/sys/class/net/$device/xpon/multicast_gem_rx"
+\tlocal mod_path="/sys/module/airoha_xpon/parameters/multicast_gem_rx"
+\tlocal mod_val
+
+\tcase "$setting" in
+\t''|default) setting="on" ;;
+\toff|0|no|false) setting="off" ;;
+\ton|1|yes|true) setting="on" ;;
+\tauto|2) setting="auto" ;;
+\t*)
+\t\tlogger -t pon "invalid multicast_gem_rx '$setting' for '$device': use on, auto or off"
+\t\treturn 1
+\t\t;;
+\tesac
+
+\tcase "$setting" in
+\toff) mod_val="0" ;;
+\ton) mod_val="1" ;;
+\tauto) mod_val="2" ;;
+\tesac
+
+\tif [ -w "$dev_path" ]; then
+\t\tprintf '%s\\n' "$setting" > "$dev_path" || {
+\t\t\tlogger -t pon "failed to apply multicast_gem_rx='$setting' on $dev_path"
+\t\t\treturn 1
+\t\t}
+\telif [ -w "$mod_path" ]; then
+\t\tprintf '%s\\n' "$mod_val" > "$mod_path" || {
+\t\t\tlogger -t pon "failed to stage multicast_gem_rx='$mod_val' on $mod_path"
+\t\t\treturn 1
+\t\t}
+\telse
+\t\tlogger -t pon "xPON multicast GEM sysfs is not ready for $device; setting will apply on reload"
+\tfi
+\treturn 0
+}
+
+"""
+if "apply_multicast_gem_rx()" not in init.read_text(encoding="utf-8"):
+    replace_once(init, "apply_line() {\n", helper + "apply_line() {\n", "PON init helper insertion")
+
+replace_once(
+    init,
+    "local device mode serial registration macaddr current wanted state",
+    "local device mode serial registration macaddr current wanted state mcast_gem",
+    "PON init local multicast value",
+)
+replace_once(
+    init,
+    '\tconfig_get macaddr "$section" macaddr\n',
+    '\tconfig_get macaddr "$section" macaddr\n'
+    '\tconfig_get mcast_gem "$section" multicast_gem_rx on\n',
+    "PON init multicast UCI read",
+)
+replace_once(
+    init,
+    '\t# start_mac() latches dev_addr into the EPON address table on ndo_open,',
+    '\tapply_multicast_gem_rx "$device" "$mcast_gem" || return 1\n\n'
+    '\t# start_mac() latches dev_addr into the EPON address table on ndo_open,',
+    "PON init multicast application",
+)
+
+marker = "o.description = _('Used only by XG-PON and XGS-PON PLOAM registration; EPON registers with the PON MAC address.');"
+selector = """o.description = _('Used only by XG-PON and XGS-PON PLOAM registration; EPON registers with the PON MAC address.');
+
+\t\to = s.option(form.ListValue, 'multicast_gem_rx',
+\t\t\t_('Multicast GEM RX Gate'),
+\t\t\t_('Hardware receive gate for shared XG-PON multicast GEMs (for example IPTV GEM 4095). On preserves existing IPTV forwarding. Auto opens when multicast membership is detected on the PON interface or an upper bridge, then closes after 5 seconds idle. Validate rtp2httpd/bridge playback before selecting Auto.'));
+\t\to.value('on', _('On (compatibility default; always receive)'));
+\t\to.value('auto', _('Auto (open on local multicast membership)'));
+\t\to.value('off', _('Off (block shared multicast GEMs)'));
+\t\to.default = 'on';
+\t\to.rmempty = false;
+\t\to.depends('mode', '');
+\t\to.depends('mode', 'xgpon');
+\t\to.depends('mode', 'xgspon');"""
+replace_once(luci, marker, selector, "PON LuCI multicast selector")
+
+def bump_release(path, old_release, new_release):
+    p = root / path
+    source = p.read_text(encoding="utf-8")
+    old = "PKG_RELEASE:=" + old_release
+    new = "PKG_RELEASE:=" + new_release
+    if source.count(old) == 1:
+        source = source.replace(old, new, 1)
+    elif source.count(new) != 1:
+        raise SystemExit(f"::error::Unexpected package release in {p}")
+    p.write_text(source, encoding="utf-8")
+
+bump_release("airoha-ponctl/Makefile", "2", "3")
+bump_release("luci-app-pon/Makefile", "7", "8")
+
+checks = {
+    config: ("option multicast_gem_rx 'on'",),
+    init: (
+        "apply_multicast_gem_rx()",
+        'config_get mcast_gem "$section" multicast_gem_rx on',
+        'apply_multicast_gem_rx "$device" "$mcast_gem"',
+        'auto|2) setting="auto"',
+    ),
+    luci: (
+        "Multicast GEM RX Gate",
+        "o.default = 'on'",
+        "Auto opens when multicast membership is detected",
+    ),
+}
+for path, markers in checks.items():
+    text = path.read_text(encoding="utf-8")
+    for marker in markers:
+        if marker not in text:
+            raise SystemExit(f"::error::PON multicast integration marker missing in {path}: {marker}")
+print("[OK] PON UCI, init-script and LuCI multicast GEM controls installed")
+PY
+./scripts/feeds install -p pon_userspace -f
 # 6.1 修复 LuCI Web 刷写系统在大配置保留压缩超过 5 秒时过早重连刷新页面问题
 if [ -d "./feeds/luci" ] && [ -f "$TOP_DIR/patches/04-luci-flash-wait-offline-before-reconnect.patch" ]; then
     if ! grep -q "waitOfflineThenReconnect" "./feeds/luci/modules/luci-mod-system/htdocs/luci-static/resources/view/system/flash.js" 2>/dev/null; then
