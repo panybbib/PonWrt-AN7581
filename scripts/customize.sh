@@ -713,18 +713,20 @@ PY
 python3 - <<'PY'
 from pathlib import Path
 
-def replace_once(path, old, new, label):
+def replace_once(path, old, new, marker, label):
     source = path.read_text(encoding="utf-8")
-    count = source.count(old)
-    if count == 1:
-        source = source.replace(old, new, 1)
-    elif count == 0 and new in source:
-        pass
-    else:
+    old_count = source.count(old)
+    marker_count = source.count(marker)
+    if marker_count == 1:
+        if old_count not in (0, 1):
+            raise SystemExit(f"::error::Unexpected duplicate {label} anchor in {path}")
+        return
+    if marker_count != 0 or old_count != 1:
         raise SystemExit(
-            f"::error::Unexpected {label} anchor count in {path}: {count}"
+            f"::error::Unexpected {label} insertion state in {path}: "
+            f"anchor={old_count}, marker={marker_count}"
         )
-    path.write_text(source, encoding="utf-8")
+    path.write_text(source.replace(old, new, 1), encoding="utf-8")
 
 root = Path("feeds/pon_userspace")
 config = root / "airoha-ponctl/files/pon.config"
@@ -735,14 +737,13 @@ for path in (config, init, luci):
     if not path.is_file():
         raise SystemExit(f"::error::Required PON multicast integration file missing: {path}")
 
-# Existing devices retain the current IPTV receive behavior unless AUTO/OFF is
-# explicitly selected. An absent option on an upgraded /etc/config/pon uses ON.
 replace_once(
     config,
     "\toption reopen_on_boot '1'\n",
     "\toption reopen_on_boot '1'\n"
     "\t# Keep shared IPTV multicast GEMs enabled until AUTO has been validated.\n"
     "\toption multicast_gem_rx 'on'\n",
+    "option multicast_gem_rx 'on'",
     "PON config multicast default",
 )
 
@@ -787,12 +788,17 @@ helper = """apply_multicast_gem_rx() {
 }
 
 """
-if "apply_multicast_gem_rx()" not in init.read_text(encoding="utf-8"):
-    replace_once(init, "apply_line() {\n", helper + "apply_line() {\n", "PON init helper insertion")
-
+replace_once(
+    init,
+    "apply_line() {\n",
+    helper + "apply_line() {\n",
+    "apply_multicast_gem_rx() {",
+    "PON init helper insertion",
+)
 replace_once(
     init,
     "local device mode serial registration macaddr current wanted state",
+    "local device mode serial registration macaddr current wanted state mcast_gem",
     "local device mode serial registration macaddr current wanted state mcast_gem",
     "PON init local multicast value",
 )
@@ -801,6 +807,7 @@ replace_once(
     '\tconfig_get macaddr "$section" macaddr\n',
     '\tconfig_get macaddr "$section" macaddr\n'
     '\tconfig_get mcast_gem "$section" multicast_gem_rx on\n',
+    'config_get mcast_gem "$section" multicast_gem_rx on',
     "PON init multicast UCI read",
 )
 replace_once(
@@ -808,6 +815,7 @@ replace_once(
     '\t# start_mac() latches dev_addr into the EPON address table on ndo_open,',
     '\tapply_multicast_gem_rx "$device" "$mcast_gem" || return 1\n\n'
     '\t# start_mac() latches dev_addr into the EPON address table on ndo_open,',
+    'apply_multicast_gem_rx "$device" "$mcast_gem"',
     "PON init multicast application",
 )
 
@@ -823,20 +831,28 @@ selector = """o.description = _('Used only by XG-PON and XGS-PON PLOAM registrat
 \t\to.default = 'on';
 \t\to.rmempty = false;
 \t\to.depends('mode', '');
-\t\to.depends('mode', 'xgpon');
-\t\to.depends('mode', 'xgspon');"""
-replace_once(luci, marker, selector, "PON LuCI multicast selector")
+\t\t o.depends('mode', 'xgpon');
+\t\t o.depends('mode', 'xgspon');"""
+// Normalize indentation of the two selector tail lines in this string.
+.replace("\t\t o.depends", "\t\to.depends");
+replace_once(
+    luci,
+    marker,
+    selector,
+    "form.ListValue, 'multicast_gem_rx'",
+    "PON LuCI multicast selector",
+)
 
 def bump_release(path, old_release, new_release):
     p = root / path
-    source = p.read_text(encoding="utf-8")
+    text = p.read_text(encoding="utf-8")
     old = "PKG_RELEASE:=" + old_release
     new = "PKG_RELEASE:=" + new_release
-    if source.count(old) == 1:
-        source = source.replace(old, new, 1)
-    elif source.count(new) != 1:
+    if text.count(old) == 1:
+        text = text.replace(old, new, 1)
+    elif text.count(new) != 1:
         raise SystemExit(f"::error::Unexpected package release in {p}")
-    p.write_text(source, encoding="utf-8")
+    p.write_text(text, encoding="utf-8")
 
 bump_release("airoha-ponctl/Makefile", "2", "3")
 bump_release("luci-app-pon/Makefile", "7", "8")
@@ -850,7 +866,7 @@ checks = {
         'auto|2) setting="auto"',
     ),
     luci: (
-        "Multicast GEM RX Gate",
+        "form.ListValue, 'multicast_gem_rx'",
         "o.default = 'on'",
         "Auto opens when multicast membership is detected",
     ),
@@ -858,9 +874,12 @@ checks = {
 for path, markers in checks.items():
     text = path.read_text(encoding="utf-8")
     for marker in markers:
-        if marker not in text:
-            raise SystemExit(f"::error::PON multicast integration marker missing in {path}: {marker}")
-print("[OK] PON UCI, init-script and LuCI multicast GEM controls installed")
+        if text.count(marker) != 1:
+            raise SystemExit(
+                f"::error::PON multicast marker count in {path}: "
+                f"{marker!r} -> {text.count(marker)}"
+            )
+print("[OK] PON UCI, init-script and LuCI multicast GEM controls are installed exactly once")
 PY
 ./scripts/feeds install -p pon_userspace -f
 # 6.1 修复 LuCI Web 刷写系统在大配置保留压缩超过 5 秒时过早重连刷新页面问题
