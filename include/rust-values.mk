@@ -285,8 +285,10 @@ LIBSTD_RUST_INPUTS = $(strip \
 LIBSTD_RUST_ID = $(shell printf '%s' '$(subst ','\'',$(LIBSTD_RUST_INPUTS))' | $(MKHASH) sha256)
 RUST_TARGET_SYSROOT = $(STAGING_DIR)/usr/lib/rust/$(LIBSTD_RUST_ID)
 RUSTLIB_TARGET_PATH = /usr/lib/rust/$(LIBSTD_RUST_ID)/lib/rustlib/$(RUSTC_TARGET_ARCH)/lib
-RUST_PKG_BUILD_DEPENDS:=USE_RUST_TOOLCHAIN:libstd-rust !USE_RUST_TOOLCHAIN:rust/host
-RUST_HOST_BUILD_DEPENDS:=!USE_RUST_TOOLCHAIN:rust/host
+# XG-040G-MD-Sync mandates the in-tree prebuilt host Rust toolchain.
+# Do not advertise the packages-feed rust/host source package as a fallback.
+RUST_PKG_BUILD_DEPENDS:=USE_RUST_TOOLCHAIN:libstd-rust
+RUST_HOST_BUILD_DEPENDS:=
 
 RUST_PKG_CONFIG_DEPENDS:= \
 	$(RUST_LIBSTD_CONFIG) \
