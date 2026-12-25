@@ -404,27 +404,6 @@ if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/09-pon-drivers-xgpon-o
             exit 1
         }
     done
-    # The timeout must leave the ONU in O4 and must not publish operational/O5.
-    python3 - <<'PY'
-from pathlib import Path
-
-source = Path("feeds/pon_drivers/airoha-xpon/src/airoha-xpon-ploam.c").read_text(encoding="utf-8")
-start = source.find("sync_ret = readl_poll_timeout(")
-if start < 0:
-    raise SystemExit("::error::O5 TX_SYNC_READY bounded poll not found")
-end = source.find("xpon->lifecycle = AIROHA_XPON_OPERATIONAL;", start)
-if end < 0:
-    raise SystemExit("::error::O5 operational transition not found after TX sync poll")
-block = source[start:end]
-required = (
-    "if (sync_ret)",
-    "airoha_xpon_set_onu_state(xpon, AIROHA_XGPON_O4);",
-    "return sync_ret;",
-)
-if any(token not in block for token in required):
-    raise SystemExit("::error::O5 TX sync timeout does not safely return to O4")
-print("[OK] O5 ranging bounded poll and timeout-to-O4 guard validated")
-PY
 fi
 
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/10-pon-drivers-multicast-gem-rx-gate.patch" ]; then
@@ -483,6 +462,25 @@ replace_once(
     ploam, old, new, "staying in O4",
     "O5 TX_SYNC_READY timeout guard"
 )
+
+# Validate only after the PON10 overlay has inserted the O4 rollback. PON09
+# supplies the bounded poll; PON10's local overlay adds the failure guard.
+source = ploam.read_text(encoding="utf-8")
+start = source.find("sync_ret = readl_poll_timeout(")
+if start < 0:
+    raise SystemExit("::error::O5 TX_SYNC_READY bounded poll not found")
+end = source.find("xpon->lifecycle = AIROHA_XPON_OPERATIONAL;", start)
+if end < 0:
+    raise SystemExit("::error::O5 operational transition not found after TX sync poll")
+block = source[start:end]
+required = (
+    "if (sync_ret)",
+    "airoha_xpon_set_onu_state(xpon, AIROHA_XGPON_O4);",
+    "return sync_ret;",
+)
+if any(token not in block for token in required):
+    raise SystemExit("::error::O5 TX sync timeout does not safely return to O4")
+print("[OK] O5 ranging bounded poll and timeout-to-O4 guard validated")
 
 # PON01 inserts reopen_work at the same struct member position used by
 # upstream PON10 for mcast_work. Integrate the multicast member after it
