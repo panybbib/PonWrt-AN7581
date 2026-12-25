@@ -973,9 +973,7 @@ selector = """o.description = _('Used only by XG-PON and XGS-PON PLOAM registrat
 \t\to.rmempty = false;
 \t\to.depends('mode', '');
 \t\t o.depends('mode', 'xgpon');
-\t\t o.depends('mode', 'xgspon');"""
-// Normalize indentation of the two selector tail lines in this string.
-.replace("\t\t o.depends", "\t\to.depends");
+\t\t o.depends('mode', 'xgspon');""".replace("\t\t o.depends", "\t\to.depends");
 replace_once(
     luci,
     marker,
