@@ -1,0 +1,285 @@
+From: PonWrt Maintainers <ponwrt@users.noreply.github.com>
+Subject: [PATCH] mtd: spinand: bound ready confirmation and cover probe reset
+
+Keep repeated status polling within the original 400 ms ready timeout,
+including when a transient READY indication is followed by BUSY. Preserve
+spinand_wait() semantics for other devices and force confirmed RESET during
+probe, before manufacturer matching has populated spinand->flags.
+
+--- a/drivers/mtd/nand/spi/core.c
++++ b/drivers/mtd/nand/spi/core.c
+@@ -565,89 +565,116 @@
+  *
+  * Return: 0 on success, a negative error code otherwise.
+  */
+-int spinand_wait(struct spinand_device *spinand, unsigned long initial_delay_us,
+-		 unsigned long poll_delay_us, u8 *s)
+-{
+-	struct spi_mem_op op = SPINAND_GET_FEATURE_1S_1S_1S_OP(REG_STATUS,
+-							       spinand->scratchbuf);
+-	u8 status;
+-	int ret;
+-
+-	ret = spi_mem_poll_status(spinand->spimem, &op, STATUS_BUSY, 0,
+-				  initial_delay_us,
+-				  poll_delay_us,
+-				  SPINAND_WAITRDY_TIMEOUT_MS);
+-	if (ret)
+-		return ret;
+-
+-	status = *spinand->scratchbuf;
+-	if (!(status & STATUS_BUSY))
+-		goto out;
+-
+-	/*
+-	 * Extra read, just in case the STATUS_READY bit has changed
+-	 * since our last check
+-	 */
+-	ret = spinand_read_status(spinand, &status);
+-	if (ret)
+-		return ret;
+-
+-out:
+-	if (s)
+-		*s = status;
+-
+-	return status & STATUS_BUSY ? -ETIMEDOUT : 0;
+-}
+-
+-/**
+- * spinand_wait_ready_confirmed() - Wait for the device to be ready
+- * @spinand: the spinand device
+- * @initial_delay_us: delay in us before starting to poll
+- * @poll_delay_us: time to sleep between reads in us
+- * @s: the pointer to variable to store the value of REG_STATUS
+- *
+- * Same as spinand_wait(), except for devices flagged with
+- * SPINAND_PREMATURE_READY_QUIRK, whose OIP/ready bit can transiently report
+- * ready before internal ECC/program/erase operations have fully settled
+- * (see SkyHigh AN 002-23239). For those devices, wait 15-25 us after
+- * spinand_wait() first observes non-busy and confirm with a follow-up status
+- * read; if the chip is still busy, re-enter spinand_wait() until ready is
+- * confirmed or SPINAND_WAITRDY_TIMEOUT_MS elapses.
+- *
+- * Return: 0 on success, a negative error code otherwise.
+- */
+-static int spinand_wait_ready_confirmed(struct spinand_device *spinand,
+-					unsigned long initial_delay_us,
+-					unsigned long poll_delay_us, u8 *s)
+-{
+-	unsigned long timeo;
+-	u8 status;
+-	int ret;
+-
+-	if (!(spinand->flags & SPINAND_PREMATURE_READY_QUIRK))
+-		return spinand_wait(spinand, initial_delay_us, poll_delay_us, s);
+-
+-	timeo = jiffies + msecs_to_jiffies(SPINAND_WAITRDY_TIMEOUT_MS);
+-	do {
+-		ret = spinand_wait(spinand, initial_delay_us, poll_delay_us,
+-				   &status);
+-		if (ret < 0)
+-			return ret;
+-
+-		usleep_range(15, 25);
+-
+-		ret = spinand_read_status(spinand, &status);
+-		if (ret)
+-			return ret;
+-
+-		initial_delay_us = 0;
+-	} while ((status & STATUS_BUSY) && time_before(jiffies, timeo));
+-
+-	if (s)
+-		*s = status;
+-
+-	return status & STATUS_BUSY ? -ETIMEDOUT : 0;
+-}
++static int spinand_wait_timeout(struct spinand_device *spinand,
++				  unsigned long initial_delay_us,
++				  unsigned long poll_delay_us, u8 *s,
++				  unsigned long timeout_ms)
++{
++	struct spi_mem_op op = SPINAND_GET_FEATURE_1S_1S_1S_OP(REG_STATUS,
++							       spinand->scratchbuf);
++	u8 status;
++	int ret;
++
++	ret = spi_mem_poll_status(spinand->spimem, &op, STATUS_BUSY, 0,
++				  initial_delay_us,
++				  poll_delay_us, timeout_ms);
++	if (ret)
++		return ret;
++
++	status = *spinand->scratchbuf;
++	if (!(status & STATUS_BUSY))
++		goto out;
++
++	/*
++	 * Extra read, just in case the STATUS_READY bit has changed
++	 * since our last check
++	 */
++	ret = spinand_read_status(spinand, &status);
++	if (ret)
++		return ret;
++
++out:
++	if (s)
++		*s = status;
++
++	return status & STATUS_BUSY ? -ETIMEDOUT : 0;
++}
++
++/**
++ * spinand_wait() - Poll memory device status
++ * @spinand: the spinand device
++ * @initial_delay_us: delay in us before starting to poll
++ * @poll_delay_us: time to sleep between reads in us
++ * @s: the pointer to variable to store the value of REG_STATUS
++ *
++ * This function polls a status register (REG_STATUS) and returns when
++ * the STATUS_READY bit is 0 or when the timeout has expired.
++ *
++ * Return: 0 on success, a negative error code otherwise.
++ */
++int spinand_wait(struct spinand_device *spinand, unsigned long initial_delay_us,
++		 unsigned long poll_delay_us, u8 *s)
++{
++	return spinand_wait_timeout(spinand, initial_delay_us, poll_delay_us,
++				    s, SPINAND_WAITRDY_TIMEOUT_MS);
++}
++
++/**
++ * spinand_wait_ready_confirmed() - Wait for the device to be ready
++ * @spinand: the spinand device
++ * @initial_delay_us: delay in us before starting to poll
++ * @poll_delay_us: time to sleep between reads in us
++ * @s: the pointer to variable to store the value of REG_STATUS
++ * @force: confirm reset completion before the manufacturer flags are known
++ *
++ * Devices with SPINAND_PREMATURE_READY_QUIRK may report a transient ready
++ * state before internal read/ECC/program/erase operations have settled.
++ * After the first non-busy result, wait 15-25 us and read REG_STATUS again.
++ * Retry only within one SPINAND_WAITRDY_TIMEOUT_MS budget. Reset is forced
++ * through this path because probe performs RESET before reading the chip ID.
++ *
++ * Return: 0 on success, a negative error code otherwise.
++ */
++static int spinand_wait_ready_confirmed(struct spinand_device *spinand,
++					unsigned long initial_delay_us,
++					unsigned long poll_delay_us, u8 *s,
++					bool force)
++{
++	unsigned long timeo, remaining_ms;
++	u8 status;
++	int ret;
++
++	if (!force && !(spinand->flags & SPINAND_PREMATURE_READY_QUIRK))
++		return spinand_wait(spinand, initial_delay_us, poll_delay_us, s);
++
++	timeo = jiffies + msecs_to_jiffies(SPINAND_WAITRDY_TIMEOUT_MS);
++	do {
++		if (time_after_eq(jiffies, timeo))
++			return -ETIMEDOUT;
++
++		remaining_ms = jiffies_to_msecs(timeo - jiffies);
++		if (!remaining_ms)
++			remaining_ms = 1;
++
++		ret = spinand_wait_timeout(spinand, initial_delay_us,
++					   poll_delay_us, &status, remaining_ms);
++		if (ret < 0)
++			return ret;
++
++		usleep_range(15, 25);
++
++		ret = spinand_read_status(spinand, &status);
++		if (ret)
++			return ret;
++
++		initial_delay_us = 0;
++	} while ((status & STATUS_BUSY) && time_before(jiffies, timeo));
++
++	if (s)
++		*s = status;
++
++	return status & STATUS_BUSY ? -ETIMEDOUT : 0;
++}
+ 
+ static int spinand_read_id_op(struct spinand_device *spinand, u8 naddr,
+ 			      u8 ndummy, u8 *buf)
+@@ -672,10 +699,10 @@
+ 	if (ret)
+ 		return ret;
+ 
+-return spinand_wait_ready_confirmed(spinand,
+-					    SPINAND_RESET_INITIAL_DELAY_US,
+-					    SPINAND_RESET_POLL_DELAY_US,
+-					    NULL);
++return spinand_wait_ready_confirmed(spinand,
++					    SPINAND_RESET_INITIAL_DELAY_US,
++					    SPINAND_RESET_POLL_DELAY_US,
++					    NULL, true);
+ }
+ 
+ static int spinand_lock_block(struct spinand_device *spinand, u8 lock)
+@@ -706,10 +733,10 @@
+ 	if (ret)
+ 		return ret;
+ 
+-ret = spinand_wait_ready_confirmed(spinand,
+-					   SPINAND_READ_INITIAL_DELAY_US,
+-					   SPINAND_READ_POLL_DELAY_US,
+-					   &status);
++ret = spinand_wait_ready_confirmed(spinand,
++					   SPINAND_READ_INITIAL_DELAY_US,
++					   SPINAND_READ_POLL_DELAY_US,
++					   &status, false);
+ 	if (ret < 0)
+ 		return ret;
+ 
+@@ -753,10 +780,10 @@
+ 	if (ret)
+ 		return ret;
+ 
+-ret = spinand_wait_ready_confirmed(spinand,
+-					   SPINAND_WRITE_INITIAL_DELAY_US,
+-					   SPINAND_WRITE_POLL_DELAY_US,
+-					   &status);
++ret = spinand_wait_ready_confirmed(spinand,
++					   SPINAND_WRITE_INITIAL_DELAY_US,
++					   SPINAND_WRITE_POLL_DELAY_US,
++					   &status, false);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -872,10 +899,10 @@
+ 		if (ret)
+ 			goto end_cont_read;
+ 
+-ret = spinand_wait_ready_confirmed(spinand,
+-						   SPINAND_READ_INITIAL_DELAY_US,
+-						   SPINAND_READ_POLL_DELAY_US,
+-						   NULL);
++ret = spinand_wait_ready_confirmed(spinand,
++						   SPINAND_READ_INITIAL_DELAY_US,
++						   SPINAND_READ_POLL_DELAY_US,
++						   NULL, false);
+ 		if (ret < 0)
+ 			goto end_cont_read;
+ 
+@@ -1142,10 +1169,10 @@
+ 	if (ret)
+ 		return ret;
+ 
+-ret = spinand_wait_ready_confirmed(spinand,
+-					   SPINAND_ERASE_INITIAL_DELAY_US,
+-					   SPINAND_ERASE_POLL_DELAY_US,
+-					   &status);
++ret = spinand_wait_ready_confirmed(spinand,
++					   SPINAND_ERASE_INITIAL_DELAY_US,
++					   SPINAND_ERASE_POLL_DELAY_US,
++					   &status, false);
+ 
+ 	if (!ret && (status & STATUS_ERASE_FAILED))
+ 		ret = -EIO;
