@@ -386,19 +386,45 @@ PY
 # PON09 必须先于 PON10：后者的 PLOAM 修改以 PON09 输出为基线。
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/09-pon-drivers-xgpon-o5-ranging-ack-fix.patch" ]; then
     XPON_PLOAM="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-ploam.c"
-    if ! grep -q "AIROHA_XGPON_TX_SYNC_READY" "$XPON_PLOAM" 2>/dev/null; then
+    # TX_SYNC_READY is already used by the baseline TX-arm path; it is not
+    # an idempotence marker for the O5 ranging patch. Detect the O5-specific
+    # bounded poll instead, otherwise the patch is silently skipped.
+    if ! grep -q "sync_ret" "$XPON_PLOAM" 2>/dev/null; then
         echo "--> Applying XG-PON O5 ranging ACK / PIK index fix..."
         apply_feed_patch "./feeds/pon_drivers" "patches/09-pon-drivers-xgpon-o5-ranging-ack-fix.patch"
     fi
     for marker in \
         "AIROHA_XGPON_CUR_PIK_INDEX" \
-        "sync_ret = readl_poll_timeout" \
-        "AIROHA_XGPON_TX_SYNC_READY"; do
-        grep -q "$marker" "$XPON_PLOAM" || {
+        "sync_ret" \
+        "readl_poll_timeout(" \
+        "AIROHA_XGPON_TX_SYNC_READY" \
+        "usleep_range(250, 400)"; do
+        grep -Fq "$marker" "$XPON_PLOAM" || {
             echo "::error::XG-PON O5 ranging marker missing: $marker" >&2
             exit 1
         }
     done
+    # The timeout must leave the ONU in O4 and must not publish operational/O5.
+    python3 - <<'PY'
+from pathlib import Path
+
+source = Path("feeds/pon_drivers/airoha-xpon/src/airoha-xpon-ploam.c").read_text(encoding="utf-8")
+start = source.find("sync_ret = readl_poll_timeout(")
+if start < 0:
+    raise SystemExit("::error::O5 TX_SYNC_READY bounded poll not found")
+end = source.find("xpon->lifecycle = AIROHA_XPON_OPERATIONAL;", start)
+if end < 0:
+    raise SystemExit("::error::O5 operational transition not found after TX sync poll")
+block = source[start:end]
+required = (
+    "if (sync_ret)",
+    "airoha_xpon_set_onu_state(xpon, AIROHA_XGPON_O4);",
+    "return sync_ret;",
+)
+if any(token not in block for token in required):
+    raise SystemExit("::error::O5 TX sync timeout does not safely return to O4")
+print("[OK] O5 ranging bounded poll and timeout-to-O4 guard validated")
+PY
 fi
 
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/10-pon-drivers-multicast-gem-rx-gate.patch" ]; then
