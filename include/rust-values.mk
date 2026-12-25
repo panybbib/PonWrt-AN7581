@@ -9,8 +9,8 @@ __inc_rust_values:=1
 RUST_VERSION:=1.99.1
 RUST_SRC_TARBALL_HASH:=6451598a99e77f07571960f6b21d577399d3a30f33e80cbd2e3a4aae6535d265
 
-# Paths to host Rust toolchain binaries. Without a toolchain of its own, the
-# build uses rust/host of the packages feed, installed in $(STAGING_DIR)/host.
+# Paths to host Rust toolchain binaries. This Sync branch mandates the in-tree
+# prebuilt toolchain in $(STAGING_DIR_HOST)/bin; the packages-feed rust/host fallback is disabled.
 ifdef CONFIG_USE_RUST_TOOLCHAIN
   RUSTC:=$(STAGING_DIR_HOST)/bin/rustc
   CARGO:=$(STAGING_DIR_HOST)/bin/cargo
