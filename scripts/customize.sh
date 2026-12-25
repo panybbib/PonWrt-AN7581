@@ -544,10 +544,14 @@ replace_once(
 )
 replace_once(
     main,
+    "\tWRITE_ONCE(xpon->removing, true);\n"
     "\tcancel_delayed_work_sync(&xpon->reopen_work);\n",
+    "\tWRITE_ONCE(xpon->removing, true);\n"
     "\tcancel_delayed_work_sync(&xpon->reopen_work);\n"
     "\tcancel_delayed_work_sync(&xpon->mcast_work);\n",
-    "\tcancel_delayed_work_sync(&xpon->mcast_work);",
+    "\tWRITE_ONCE(xpon->removing, true);\n"
+    "\tcancel_delayed_work_sync(&xpon->reopen_work);\n"
+    "\tcancel_delayed_work_sync(&xpon->mcast_work);\n",
     "multicast GEM remove cancellation"
 )
 
