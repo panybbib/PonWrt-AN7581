@@ -564,6 +564,19 @@ elif mk.count(new_release) != 1:
     raise SystemExit("::error::Unexpected airoha-xpon package release; expected 73 or 74")
 makefile.write_text(mk, encoding="utf-8")
 
+main_source = main.read_text(encoding="utf-8")
+private_source = private.read_text(encoding="utf-8")
+if main_source.count("cancel_delayed_work_sync(&xpon->mcast_work);") != 2:
+    raise SystemExit("::error::mcast_work must be drained in controller_stop and remove")
+if main_source.count("INIT_DELAYED_WORK(&xpon->mcast_work, airoha_xpon_mcast_work);") != 1:
+    raise SystemExit("::error::mcast_work initialization is missing or duplicated")
+remove_body = main_source.split("static void airoha_xpon_remove", 1)[1]
+remove_cancel = remove_body.find("cancel_delayed_work_sync(&xpon->mcast_work);")
+controller_unregister = remove_body.find("airoha_eth_pon_unregister_controller")
+if remove_cancel < 0 or controller_unregister < 0 or remove_cancel > controller_unregister:
+    raise SystemExit("::error::remove() must drain mcast_work before controller unregister")
+if private_source.count("struct delayed_work mcast_work;") != 1:
+    raise SystemExit("::error::mcast_work member is missing or duplicated")
 for path, marker in [
     (private, "enum airoha_xpon_mcast_gem_mode"),
     (private, "struct delayed_work mcast_work;"),
