@@ -200,7 +200,7 @@ jobs:
             echo "::error::PON Rust metadata errors remain after the pre-index fix"
             exit 1
           fi
-          for package in airoha-pon-daemons airoha-ponctl; do
+          for package in airoha-pond airoha-ponctl; do
             grep -Fq "Package: $package" feeds/pon_userspace.index || {
               echo "::error::PON package missing from regenerated feed index: $package"
               exit 1
