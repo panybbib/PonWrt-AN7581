@@ -217,7 +217,11 @@ jobs:
             }
           done
 
-          ./scripts/feeds install -a
+          ./scripts/feeds install -a 2>&1 | tee /tmp/feeds-install.log
+          if grep -Fq "No feed for source package 'rust' found" /tmp/feeds-install.log; then
+            echo "::error::Obsolete rust/host feed dependency remains during feed installation"
+            exit 1
+          fi
 
       - name: Prepare custom packages
         run: |
