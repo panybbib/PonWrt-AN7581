@@ -382,6 +382,99 @@ PY
 
 
 
+# 6. 集成 XG-PON O5 ranging ACK 修复与共享组播 GEM RX 门控。
+# PON09 必须先于 PON10：后者的 PLOAM 修改以 PON09 输出为基线。
+if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/09-pon-drivers-xgpon-o5-ranging-ack-fix.patch" ]; then
+    XPON_PLOAM="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-ploam.c"
+    if ! grep -q "AIROHA_XGPON_TX_SYNC_READY" "$XPON_PLOAM" 2>/dev/null; then
+        echo "--> Applying XG-PON O5 ranging ACK / PIK index fix..."
+        apply_feed_patch "./feeds/pon_drivers" "patches/09-pon-drivers-xgpon-o5-ranging-ack-fix.patch"
+    fi
+    for marker in \
+        "AIROHA_XGPON_CUR_PIK_INDEX" \
+        "sync_ret = readl_poll_timeout" \
+        "AIROHA_XGPON_TX_SYNC_READY"; do
+        grep -q "$marker" "$XPON_PLOAM" || {
+            echo "::error::XG-PON O5 ranging marker missing: $marker" >&2
+            exit 1
+        }
+    done
+fi
+
+if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/10-pon-drivers-multicast-gem-rx-gate.patch" ]; then
+    XPON_PLOAM="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-ploam.c"
+    XPON_CONTROL="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-control.c"
+    XPON_MAIN="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-main.c"
+    XPON_PRIVATE="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h"
+
+    if ! grep -q "multicast_gem_rx_show" "$XPON_CONTROL" 2>/dev/null; then
+        echo "--> Applying multicast GEM RX gate (including bridge-aware subscription detection)..."
+        apply_feed_patch "./feeds/pon_drivers" "patches/10-pon-drivers-multicast-gem-rx-gate.patch"
+    fi
+
+    # Do not switch the live IPTV path to AUTO until runtime validation with
+    # pon0.69 / rtp2httpd is complete. Keep the safe compatibility default ON.
+    python3 - <<'PY'
+from pathlib import Path
+
+ploam = Path("feeds/pon_drivers/airoha-xpon/src/airoha-xpon-ploam.c")
+source = ploam.read_text(encoding="utf-8")
+old = """		sync_ret = readl_poll_timeout(
+			xpon->xgpon_base + AIROHA_XGPON_DBG_RESYNC, resync,
+			resync & AIROHA_XGPON_TX_SYNC_READY, 10, 3000);
+		xpon->lifecycle = AIROHA_XPON_OPERATIONAL;"""
+new = """		sync_ret = readl_poll_timeout(
+			xpon->xgpon_base + AIROHA_XGPON_DBG_RESYNC, resync,
+			resync & AIROHA_XGPON_TX_SYNC_READY, 10, 3000);
+		if (sync_ret) {
+			/* Do not advertise O5 while the TX timing engine is unsynchronized. */
+			airoha_xpon_set_onu_state(xpon, AIROHA_XGPON_O4);
+			dev_warn(xpon->dev,
+				 "PLOAM: TX sync timeout after ranging (EqD=0x%08x, err=%d); staying in O4\\n",
+				 eqd, sync_ret);
+			return sync_ret;
+		}
+		xpon->lifecycle = AIROHA_XPON_OPERATIONAL;"""
+if source.count(old) == 1:
+    source = source.replace(old, new, 1)
+elif source.count(new) != 1:
+    raise SystemExit("::error::Unable to install/verify O5 TX_SYNC_READY timeout guard")
+ploam.write_text(source, encoding="utf-8")
+
+makefile = Path("feeds/pon_drivers/airoha-xpon/Makefile")
+mk = makefile.read_text(encoding="utf-8")
+old_release, new_release = "PKG_RELEASE:=73", "PKG_RELEASE:=74"
+if mk.count(old_release) == 1:
+    mk = mk.replace(old_release, new_release, 1)
+elif mk.count(new_release) != 1:
+    raise SystemExit("::error::Unexpected airoha-xpon package release; expected 73 or 74")
+makefile.write_text(mk, encoding="utf-8")
+print("[OK] O5 ranging timeout guard installed; airoha-xpon release is 74")
+PY
+
+    for marker in \
+        "multicast_gem_rx_show" \
+        "multicast_gem_active_show" \
+        "netdev_walk_all_upper_dev_rcu" \
+        "INIT_DELAYED_WORK(&xpon->mcast_work" \
+        "cancel_delayed_work_sync(&xpon->mcast_work" \
+        "AIROHA_XPON_MCAST_GEM_ON"; do
+        grep -R -F -q "$marker" "$XPON_PLOAM" "$XPON_CONTROL" "$XPON_MAIN" "$XPON_PRIVATE" || {
+            echo "::error::Multicast GEM gate marker missing: $marker" >&2
+            exit 1
+        }
+    done
+    grep -Fq 'static int multicast_gem_rx = AIROHA_XPON_MCAST_GEM_ON;' "$XPON_PLOAM" || {
+        echo "::error::Multicast GEM default must remain ON pending runtime validation" >&2
+        exit 1
+    }
+    grep -Fqx 'PKG_RELEASE:=74' "./feeds/pon_drivers/airoha-xpon/Makefile" || {
+        echo "::error::airoha-xpon package release bump missing" >&2
+        exit 1
+    }
+    ./scripts/feeds install -p pon_drivers -f
+fi
+
 if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/02-pon-userspace-loid-padding-wire-view.patch" ]; then
     echo "--> Applying LOID padding & wire byte preview patch to pon_userspace..."
     apply_feed_patch "./feeds/pon_userspace" "patches/02-pon-userspace-loid-padding-wire-view.patch"
