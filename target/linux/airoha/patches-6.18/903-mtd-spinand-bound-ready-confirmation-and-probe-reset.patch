@@ -212,11 +212,11 @@ probe, before manufacturer matching has populated spinand->flags.
  	if (ret)
  		return ret;
  
--return spinand_wait_ready_confirmed(spinand,
+-	return spinand_wait_ready_confirmed(spinand,
 -					    SPINAND_RESET_INITIAL_DELAY_US,
 -					    SPINAND_RESET_POLL_DELAY_US,
 -					    NULL);
-+return spinand_wait_ready_confirmed(spinand,
++	return spinand_wait_ready_confirmed(spinand,
 +					    SPINAND_RESET_INITIAL_DELAY_US,
 +					    SPINAND_RESET_POLL_DELAY_US,
 +					    NULL, true);
@@ -227,11 +227,11 @@ probe, before manufacturer matching has populated spinand->flags.
  	if (ret)
  		return ret;
  
--ret = spinand_wait_ready_confirmed(spinand,
+-	ret = spinand_wait_ready_confirmed(spinand,
 -					   SPINAND_READ_INITIAL_DELAY_US,
 -					   SPINAND_READ_POLL_DELAY_US,
 -					   &status);
-+ret = spinand_wait_ready_confirmed(spinand,
++	ret = spinand_wait_ready_confirmed(spinand,
 +					   SPINAND_READ_INITIAL_DELAY_US,
 +					   SPINAND_READ_POLL_DELAY_US,
 +					   &status, false);
@@ -242,11 +242,11 @@ probe, before manufacturer matching has populated spinand->flags.
  	if (ret)
  		return ret;
  
--ret = spinand_wait_ready_confirmed(spinand,
+-	ret = spinand_wait_ready_confirmed(spinand,
 -					   SPINAND_WRITE_INITIAL_DELAY_US,
 -					   SPINAND_WRITE_POLL_DELAY_US,
 -					   &status);
-+ret = spinand_wait_ready_confirmed(spinand,
++	ret = spinand_wait_ready_confirmed(spinand,
 +					   SPINAND_WRITE_INITIAL_DELAY_US,
 +					   SPINAND_WRITE_POLL_DELAY_US,
 +					   &status, false);
@@ -257,11 +257,11 @@ probe, before manufacturer matching has populated spinand->flags.
  		if (ret)
  			goto end_cont_read;
  
--ret = spinand_wait_ready_confirmed(spinand,
+-		ret = spinand_wait_ready_confirmed(spinand,
 -						   SPINAND_READ_INITIAL_DELAY_US,
 -						   SPINAND_READ_POLL_DELAY_US,
 -						   NULL);
-+ret = spinand_wait_ready_confirmed(spinand,
++		ret = spinand_wait_ready_confirmed(spinand,
 +						   SPINAND_READ_INITIAL_DELAY_US,
 +						   SPINAND_READ_POLL_DELAY_US,
 +						   NULL, false);
@@ -272,11 +272,11 @@ probe, before manufacturer matching has populated spinand->flags.
  	if (ret)
  		return ret;
  
--ret = spinand_wait_ready_confirmed(spinand,
+-	ret = spinand_wait_ready_confirmed(spinand,
 -					   SPINAND_ERASE_INITIAL_DELAY_US,
 -					   SPINAND_ERASE_POLL_DELAY_US,
 -					   &status);
-+ret = spinand_wait_ready_confirmed(spinand,
++	ret = spinand_wait_ready_confirmed(spinand,
 +					   SPINAND_ERASE_INITIAL_DELAY_US,
 +					   SPINAND_ERASE_POLL_DELAY_US,
 +					   &status, false);
