@@ -1165,7 +1165,13 @@ python3 "$GITHUB_WORKSPACE/scripts/patch-luci-base-zh.py" "$PWD/feeds/luci"
 rm -f tmp/.packageinfo tmp/.targetinfo
 rm -f tmp/info/.scan-packageinfo.stamp tmp/info/.scan-targetinfo.stamp
 rm -f tmp/.config-package.in tmp/.config-target.in
-make -s prepare-tmpinfo OPENWRT_BUILD=
+# Capture the final post-install package metadata scan. Rust host-tool and Qt6
+# warnings here indicate a real stale dependency in the final indexed tree.
+make -s prepare-tmpinfo OPENWRT_BUILD= 2>&1 | tee /tmp/ponwrt-prepare-tmpinfo.log
+if grep -Eq "WARNING: Makefile .* has a (build )?dependency on '(rust/host|qt6base-[^']+)'" /tmp/ponwrt-prepare-tmpinfo.log; then
+    echo "::error::Stale rust/host or disabled Qt6 feed dependency remains in the final package index" >&2
+    exit 1
+fi
 [ -s tmp/.packageinfo ] || { echo "::error::tmp/.packageinfo was not generated"; exit 1; }
 for pkg in \
     luci-mod-dashboard luci-i18n-dashboard-zh-cn \
