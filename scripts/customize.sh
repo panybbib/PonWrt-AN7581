@@ -417,29 +417,139 @@ if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/10-pon-drivers-multica
     python3 - <<'PY'
 from pathlib import Path
 
+def replace_once(path, old, new, marker, label):
+    source = path.read_text(encoding="utf-8")
+    old_count = source.count(old)
+    marker_count = source.count(marker)
+    if marker_count == 1:
+        if old_count not in (0, 1):
+            raise SystemExit(f"::error::Unexpected duplicate {label} anchor in {path}")
+        return
+    if marker_count != 0 or old_count != 1:
+        raise SystemExit(
+            f"::error::Unexpected {label} insertion state in {path}: "
+            f"anchor={old_count}, marker={marker_count}"
+        )
+    path.write_text(source.replace(old, new, 1), encoding="utf-8")
+
 ploam = Path("feeds/pon_drivers/airoha-xpon/src/airoha-xpon-ploam.c")
+private = Path("feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h")
+main = Path("feeds/pon_drivers/airoha-xpon/src/airoha-xpon-main.c")
+
 source = ploam.read_text(encoding="utf-8")
-old = """		sync_ret = readl_poll_timeout(
-			xpon->xgpon_base + AIROHA_XGPON_DBG_RESYNC, resync,
-			resync & AIROHA_XGPON_TX_SYNC_READY, 10, 3000);
-		xpon->lifecycle = AIROHA_XPON_OPERATIONAL;"""
-new = """		sync_ret = readl_poll_timeout(
-			xpon->xgpon_base + AIROHA_XGPON_DBG_RESYNC, resync,
-			resync & AIROHA_XGPON_TX_SYNC_READY, 10, 3000);
-		if (sync_ret) {
-			/* Do not advertise O5 while the TX timing engine is unsynchronized. */
-			airoha_xpon_set_onu_state(xpon, AIROHA_XGPON_O4);
-			dev_warn(xpon->dev,
-				 "PLOAM: TX sync timeout after ranging (EqD=0x%08x, err=%d); staying in O4\\n",
-				 eqd, sync_ret);
-			return sync_ret;
-		}
-		xpon->lifecycle = AIROHA_XPON_OPERATIONAL;"""
-if source.count(old) == 1:
-    source = source.replace(old, new, 1)
-elif source.count(new) != 1:
-    raise SystemExit("::error::Unable to install/verify O5 TX_SYNC_READY timeout guard")
-ploam.write_text(source, encoding="utf-8")
+old = """\t\tsync_ret = readl_poll_timeout(
+\t\t\txpon->xgpon_base + AIROHA_XGPON_DBG_RESYNC, resync,
+\t\t\tresync & AIROHA_XGPON_TX_SYNC_READY, 10, 3000);
+\t\txpon->lifecycle = AIROHA_XPON_OPERATIONAL;"""
+new = """\t\tsync_ret = readl_poll_timeout(
+\t\t\txpon->xgpon_base + AIROHA_XGPON_DBG_RESYNC, resync,
+\t\t\tresync & AIROHA_XGPON_TX_SYNC_READY, 10, 3000);
+\t\tif (sync_ret) {
+\t\t\t/* Do not advertise O5 while the TX timing engine is unsynchronized. */
+\t\t\tairoha_xpon_set_onu_state(xpon, AIROHA_XGPON_O4);
+\t\t\tdev_warn(xpon->dev,
+\t\t\t\t "PLOAM: TX sync timeout after ranging (EqD=0x%08x, err=%d); staying in O4\\n",
+\t\t\t\t eqd, sync_ret);
+\t\t\treturn sync_ret;
+\t\t}
+\t\txpon->lifecycle = AIROHA_XPON_OPERATIONAL;"""
+replace_once(
+    ploam, old, new, "staying in O4",
+    "O5 TX_SYNC_READY timeout guard"
+)
+
+# PON01 inserts reopen_work at the same struct member position used by
+# upstream PON10 for mcast_work. Integrate the multicast member after it
+# explicitly, rather than relying on a fragile three-way hunk merge.
+replace_once(
+    private,
+    "#define AIROHA_XPON_MAX_DATA_PATHS 32\n",
+    "#define AIROHA_XPON_MAX_DATA_PATHS 32\n\n"
+    "enum airoha_xpon_mcast_gem_mode {\n"
+    "\tAIROHA_XPON_MCAST_GEM_OFF = 0,\n"
+    "\tAIROHA_XPON_MCAST_GEM_ON = 1,\n"
+    "\tAIROHA_XPON_MCAST_GEM_AUTO = 2,\n"
+    "};\n",
+    "enum airoha_xpon_mcast_gem_mode",
+    "multicast GEM mode enum"
+)
+replace_once(
+    private,
+    "\tu8 tcont;\n\tbool configured;\n};",
+    "\tu8 tcont;\n\tbool configured;\n"
+    "\t/* Hardware RX gate for shared downstream multicast GEMs (Class 281). */\n"
+    "\tu8 multicast_gem_mode;\n"
+    "\tbool multicast_gem_active;\n"
+    "\tunsigned long multicast_idle_since;\n"
+    "\tunsigned int multicast_gem_toggles;\n};",
+    "multicast_gem_mode",
+    "multicast GEM data-path state"
+)
+replace_once(
+    private,
+    "\tstruct delayed_work reopen_work;\n",
+    "\tstruct delayed_work reopen_work;\n"
+    "\t/* Polls PON netdev and upper-bridge memberships to gate multicast GEMs. */\n"
+    "\tstruct delayed_work mcast_work;\n",
+    "struct delayed_work mcast_work;",
+    "multicast GEM work member"
+)
+replace_once(
+    private,
+    "#define AIROHA_XPON_LINK_POLL_MS         250\n",
+    "#define AIROHA_XPON_LINK_POLL_MS         250\n"
+    "#define AIROHA_XPON_MCAST_POLL_MS        100\n"
+    "#define AIROHA_XPON_MCAST_IDLE_CLOSE_MS  5000\n",
+    "AIROHA_XPON_MCAST_IDLE_CLOSE_MS",
+    "multicast GEM polling constants"
+)
+replace_once(
+    private,
+    "void airoha_xpon_retry_data_paths(struct airoha_xpon *xpon);\n",
+    "void airoha_xpon_retry_data_paths(struct airoha_xpon *xpon);\n"
+    "const char *airoha_xpon_mcast_gem_mode_name(u8 mode);\n"
+    "u8 airoha_xpon_default_mcast_gem_mode(void);\n"
+    "int airoha_xpon_set_multicast_gem_mode(struct airoha_xpon *xpon, u8 mode);\n"
+    "void airoha_xpon_mcast_work(struct work_struct *work);\n",
+    "void airoha_xpon_mcast_work(struct work_struct *work);",
+    "multicast GEM declarations"
+)
+
+# PON01 adds its own delayed worker init/cancellation and removal barriers.
+# Keep both work items initialized and drained, with independent checks.
+replace_once(
+    main,
+    "\tcancel_delayed_work_sync(&xpon->link_work);\n",
+    "\tcancel_delayed_work_sync(&xpon->link_work);\n"
+    "\tcancel_delayed_work_sync(&xpon->mcast_work);\n",
+    "\tcancel_delayed_work_sync(&xpon->mcast_work);",
+    "multicast GEM stop cancellation"
+)
+replace_once(
+    main,
+    "\tINIT_DELAYED_WORK(&xpon->reopen_work, airoha_xpon_reopen_work);\n",
+    "\tINIT_DELAYED_WORK(&xpon->reopen_work, airoha_xpon_reopen_work);\n"
+    "\tINIT_DELAYED_WORK(&xpon->mcast_work, airoha_xpon_mcast_work);\n",
+    "INIT_DELAYED_WORK(&xpon->mcast_work, airoha_xpon_mcast_work);",
+    "multicast GEM work initialization"
+)
+replace_once(
+    main,
+    "\tatomic_set(&xpon->epon.register_request_count, 0);\n",
+    "\tatomic_set(&xpon->epon.register_request_count, 0);\n"
+    "\txpon->data_path.multicast_gem_mode =\n"
+    "\t\tairoha_xpon_default_mcast_gem_mode();\n",
+    "airoha_xpon_default_mcast_gem_mode();",
+    "multicast GEM default mode initialization"
+)
+replace_once(
+    main,
+    "\tcancel_delayed_work_sync(&xpon->reopen_work);\n",
+    "\tcancel_delayed_work_sync(&xpon->reopen_work);\n"
+    "\tcancel_delayed_work_sync(&xpon->mcast_work);\n",
+    "\tcancel_delayed_work_sync(&xpon->mcast_work);",
+    "multicast GEM remove cancellation"
+)
 
 makefile = Path("feeds/pon_drivers/airoha-xpon/Makefile")
 mk = makefile.read_text(encoding="utf-8")
@@ -449,7 +559,21 @@ if mk.count(old_release) == 1:
 elif mk.count(new_release) != 1:
     raise SystemExit("::error::Unexpected airoha-xpon package release; expected 73 or 74")
 makefile.write_text(mk, encoding="utf-8")
-print("[OK] O5 ranging timeout guard installed; airoha-xpon release is 74")
+
+for path, marker in [
+    (private, "enum airoha_xpon_mcast_gem_mode"),
+    (private, "struct delayed_work mcast_work;"),
+    (private, "AIROHA_XPON_MCAST_IDLE_CLOSE_MS"),
+    (private, "void airoha_xpon_mcast_work(struct work_struct *work);"),
+    (main, "INIT_DELAYED_WORK(&xpon->mcast_work, airoha_xpon_mcast_work);"),
+    (main, "cancel_delayed_work_sync(&xpon->mcast_work);"),
+    (ploam, "staying in O4"),
+]:
+    if marker not in path.read_text(encoding="utf-8"):
+        raise SystemExit(f"::error::Multicast/O5 integration marker missing: {marker}")
+if mk.count("PKG_RELEASE:=74") != 1:
+    raise SystemExit("::error::airoha-xpon package release bump missing")
+print("[OK] PON10 driver integration merged with local PON01/PON05 structures")
 PY
 
     for marker in \
