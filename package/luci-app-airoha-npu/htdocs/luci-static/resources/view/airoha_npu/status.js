@@ -308,9 +308,9 @@ function renderFeDiagram(fe, ti, st) {
 		]),
 		// Row 1: GDM ports
 		E('div', { 'class': 'airoha-npu-grid' }, [
-			gdmCard('gdm1', 'GDM1', _('Internal Switch (1G LAN3/4)'), 'P1'),
-			gdmCard('gdm2', 'GDM2', _('WAN (USXGMII 10G)'), 'P2'),
-			gdmCard('gdm4', 'GDM4', _('LAN2 (USXGMII 10G)'), 'P9')
+			gdmCard('gdm1', 'GDM1', _('Internal Switch (MT7530 / LAN2-LAN4)'), 'P1'),
+			gdmCard('gdm2', 'GDM2', _('PON Uplink (GEM / WAN)'), 'P2'),
+			gdmCard('gdm4', 'GDM4', _('LAN1 (EN8811H 2.5G)'), 'P9')
 		]),
 		// Row 2: CDM1/CDM2 (CPU) + CDM4/WiFi
 		E('div', { 'class': 'airoha-npu-grid' }, [
@@ -558,8 +558,8 @@ return view.extend({
 						E('td',{'class':'td','id':'airoha-npu-status'}, st.npu_loaded ?
 							E('span',{'class':'label-success'},st.npu_device?_('Active (%s)').format(st.npu_device):_('Active')) :
 							E('span',{'class':'label-danger'},_('Not Active'))) ]),
-					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Firmware / Clock / Cores'))),
-						E('td',{'class':'td'}, _('%s | %s | %d cores').format(st.npu_version||_('N/A'), st.npu_clock?(st.npu_clock/1e6).toFixed(0)+' MHz':_('N/A'), st.npu_cores||0)) ]),
+					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Firmware / Clock / NPU Cores (driver-reported)'))),
+						E('td',{'class':'td'}, _('%s | %s | %s cores').format(st.npu_version||_('N/A'), st.npu_clock?(st.npu_clock/1e6).toFixed(0)+' MHz':_('N/A'), st.npu_cores > 0 ? String(st.npu_cores) : _('N/A'))) ]),
 					E('tr',{'class':'tr'},[ E('td',{'class':'td'},E('strong',{},_('Reserved Memory'))),
 						E('td',{'class':'td'}, _('%s (%d regions)').format(calcTotalMem(memR), memR.length)) ])
 				]),

@@ -111,3 +111,19 @@ msgstr "继续"
 
 msgid "Confirm overclock"
 msgstr "确认超频"
+
+msgid "Internal Switch (MT7530 / LAN2-LAN4)"
+msgstr "内部交换（MT7530 / LAN2–LAN4）"
+
+msgid "PON Uplink (GEM / WAN)"
+msgstr "PON 上行（GEM / WAN）"
+
+msgid "LAN1 (EN8811H 2.5G)"
+msgstr "LAN1（EN8811H 2.5G）"
+
+msgid "Firmware / Clock / NPU Cores (driver-reported)"
+msgstr "固件 / 时钟 / NPU 核心数（驱动报告）"
+
+#, javascript-format
+msgid "%s | %s | %s cores"
+msgstr "%s | %s | %s 个核心"

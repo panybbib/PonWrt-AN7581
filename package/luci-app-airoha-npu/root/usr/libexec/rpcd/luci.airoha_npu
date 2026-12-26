@@ -209,7 +209,21 @@ get_status() {
 		npu_clock=$(cat /sys/kernel/debug/clk/npu/clk_rate 2>/dev/null || echo 0)
 	fi
 
-	local npu_cores=$(grep -c "airoha-npu-wdt" /proc/interrupts 2>/dev/null || echo 0)
+	local npu_cores=0
+	if [ -n "$npu_device" ]; then
+		local npu_sysfs="$npu_driver_path/$npu_device"
+		if [ -r "$npu_sysfs/num_cores" ]; then
+			npu_cores=$(cat "$npu_sysfs/num_cores" 2>/dev/null | tr -d '\r\n')
+			case "$npu_cores" in
+				''|*[!0-9]*) npu_cores=0 ;;
+			esac
+		fi
+		if [ -r "$npu_sysfs/fw_version" ]; then
+			local driver_fw
+			driver_fw=$(cat "$npu_sysfs/fw_version" 2>/dev/null | tr -d '\r\n')
+			[ -n "$driver_fw" ] && npu_ver="$driver_fw"
+		fi
+	fi
 
 	local offload_bound=$(cat /sys/kernel/debug/ppe/bind 2>/dev/null | grep -c "^[0-9a-fA-F]")
 	local offload_total=$(cat /sys/kernel/debug/ppe/entries 2>/dev/null | grep -c "^[0-9a-fA-F]")
