@@ -295,9 +295,22 @@ jobs:
             grep -Fq 'DEPENDS:=$(RUST_PKG_DEPENDS)' "$installed"
             ! grep -Fq 'rust/host' "$installed"
           done
-          grep -Fq "PKG_RELEASE:=6" feeds/pon_userspace/airoha-pon-daemons/Makefile
-          grep -Fq "PKG_RELEASE:=2" feeds/pon_userspace/airoha-ponctl/Makefile
-          grep -Fq "PKG_RELEASE:=7" feeds/pon_userspace/luci-app-pon/Makefile
+          assert_pon_pkg_release() {
+            local package="$1"
+            local makefile="$2"
+            local expected="$3"
+            local actual
+            actual="$(sed -n 's/^PKG_RELEASE:=//p' "$makefile" | head -n1)"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::${package} PKG_RELEASE mismatch: expected ${expected}, got ${actual:-missing} (${makefile})"
+              exit 1
+            fi
+            echo "[OK] ${package} PKG_RELEASE=${actual}"
+          }
+          assert_pon_pkg_release airoha-pon-daemons feeds/pon_userspace/airoha-pon-daemons/Makefile 6
+          # scripts/customize.sh adds pon-reopen and multicast-GEM integration.
+          assert_pon_pkg_release airoha-ponctl feeds/pon_userspace/airoha-ponctl/Makefile 3
+          assert_pon_pkg_release luci-app-pon feeds/pon_userspace/luci-app-pon/Makefile 8
           grep -Fq "MAX_VLAN_OBJECTS" feeds/pon_userspace/airoha-pon-daemons/src/src/oam/ctc.rs
           grep -Fq "CLASS_VENDOR_65346" feeds/pon_userspace/airoha-pon-daemons/src/src/omci/schema.rs
           echo "[OK] PON driver recovery, LOID wire serialization and package metadata are integrated."
