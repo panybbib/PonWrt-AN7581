@@ -149,6 +149,27 @@ jobs:
         run: |
           bash ./scripts/customize.sh
 
+      - name: Verify Wi-Fi-free XG-040G-MD NPU baseline
+        run: |
+          set -euo pipefail
+          test ! -e target/linux/airoha/dts/an7581-mt7916-npu.dtsi
+          test ! -d package/firmware/airoha-en7581-mt7916-npu-firmware
+          if find package/kernel/mt76/patches -maxdepth 1 -type f -name '13[0-9]-*.patch' -print -quit | grep -q .; then
+            echo "::error::Unused MT76 98K/NPU Wi-Fi patches remain"
+            exit 1
+          fi
+          if find target/linux/airoha/patches-6.18 -maxdepth 1 -type f | grep -Ei '/(990-01-|990-02-|992-.*wed|997-.*wed|994-.*mt7916|998-1[0-2]-)' | grep -q .; then
+            echo "::error::Unused Airoha WED/MT7916/intra-BSS patch remains"
+            exit 1
+          fi
+          ! grep -Fq 'enum airoha_npu_wlan_chip' target/linux/airoha/patches-6.18/993-net-airoha-offload-add-rx-reason-ingress-gem-hook.patch
+          grep -Fq 'AIROHA_PPE_RX_GEM_NONE' target/linux/airoha/patches-6.18/993-net-airoha-offload-add-rx-reason-ingress-gem-hook.patch
+          test -s files/lib/firmware/airoha/en7581_npu_rv32.bin
+          test -s files/lib/firmware/airoha/en7581_npu_data.bin
+          NPU_LOAD_PATCH=target/linux/airoha/patches-6.18/181-v7.3-net-airoha-npu-load-the-firmware-without-the-sysfs-fall.patch
+          grep -Fq 'request_firmware_direct(&fw, fw_name, dev)' "$NPU_LOAD_PATCH"
+          echo "[OK] Original EN7581 NPU firmware and direct firmware loader fix are retained."
+
       - name: Restore Build Cache
         id: cache-restore
         if: (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存'

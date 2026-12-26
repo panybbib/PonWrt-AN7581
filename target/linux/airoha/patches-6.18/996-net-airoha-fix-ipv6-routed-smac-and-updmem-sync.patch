@@ -1,29 +1,13 @@
 From: PonWrt Maintainers <dev@ponwrt.local>
-Subject: [PATCH] net: airoha: fix IPv6 SMAC selection and dynamic UPDMEM sync
+Subject: [PATCH] net: airoha: fix routed IPv6 source MAC selection and UPDMEM sync
 
-AN7581/EN7581 IPv6 FOE entries lack a 48-bit source MAC slot and rely on
-AIROHA_FOE_MAC_SMAC_ID (mapped by airoha_ppe_init_upd_mem) to rewrite the
-egress source MAC, with selector 0xf meaning "keep original source MAC".
-
-Fix four IPv6 source MAC issues in airoha_ppe_foe_entry_prepare():
-1. Wireless WED / NPU offload egress (!airoha_ppe_get_wdma_info, GDM3/CDM4)
-   never assigned smac_id, leaving 0xf even on L3-routed WAN -> Wi-Fi
-   IPv6 downlink flows. Downstream IPv6 packets sent to Wi-Fi STAs retained
-   the ingress WAN/BRAS source MAC instead of the router's LAN MAC.
-2. Bridged 5-tuple IPv6 flows (rule->is_bridge) routed through airoha_gdm_dev
-   ports overwrote smac_id with port->id instead of keeping 0xf.
-3. Multi-GDM LAN boards (e.g., ZN504XG-D / HG5585F with 2.5G LAN1 on GDM4
-   sharing br-lan's MAC from GDM1) must resolve smac_id via
-   airoha_ppe_get_lan_smac_id(eth, data->eth.h_source, ...) instead of blindly
-   using port->id, otherwise PPE rewrites egress IPv6 SMAC with an
-   unprogrammed or mismatched GDM slot.
-4. Custom MAC addresses configured on WAN VLAN/PPPoE sub-interfaces (e.g.
-   pon0.41) or br-lan never refreshed PPE UPDMEM after ndo_open, causing
-   IPv6 hardware-offloaded frames to emit stale factory SMACs while IPv4
-   (which stores full 48-bit SMAC inline) kept working. Sync UPDMEM with
-   data->eth.h_source when programming routed IPv6 FOE entries.
+AN7581/EN7581 IPv6 FOE entries use the SMAC selector and PPE UPDMEM to
+rewrite the egress source MAC. Resolve the selector against registered LAN
+GDM devices for routed and multi-GDM traffic, preserve bridge semantics,
+and refresh UPDMEM for custom WAN VLAN/PPPoE source MAC addresses.
 
 ---
+
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
 @@ -459,14 +459,58 @@
@@ -86,18 +70,7 @@ Fix four IPv6 source MAC issues in airoha_ppe_foe_entry_prepare():
  {
  	u32 qdata = FIELD_PREP(AIROHA_FOE_SHAPER_ID, 0x7f), ports_pad, val;
  	struct net_device *slave_dev;
-@@ -540,6 +584,10 @@
- 					FIELD_PREP(AIROHA_FOE_MAC_WDMA_WCID,
- 						   info.wcid);
- 			}
-+			if (!is_bridge && type != PPE_PKT_TYPE_BRIDGE)
-+				smac_id = airoha_ppe_get_lan_smac_id(
-+					eth, data->eth.h_source,
-+					type >= PPE_PKT_TYPE_IPV6_ROUTE_3T);
- 		} else {
- 			struct airoha_gdm_dev *dev = netdev_priv(netdev);
- 			struct airoha_gdm_port *port;
-@@ -602,7 +650,24 @@
+@@ -602,7 +646,24 @@
  				/* PON NBOQ and QDMA CHAN both carry T-CONT or LLID. */
  				val |= FIELD_PREP(AIROHA_FOE_IB2_NBQ, channel);
  
@@ -123,7 +96,7 @@ Fix four IPv6 source MAC issues in airoha_ppe_foe_entry_prepare():
  		}
  	}
  	if (slave_dev)
-@@ -1434,7 +1499,8 @@
+@@ -1434,7 +1495,8 @@
  
  	err = airoha_ppe_foe_entry_prepare(eth, &hwe, odev, offload_type,
  					   &data, l4proto, dsfield,
