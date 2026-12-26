@@ -545,6 +545,22 @@ jobs:
         run: |
           [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -s || true
 
+      - name: Verify PON frontend packages in firmware manifest
+        run: |
+          set -euo pipefail
+          MANIFEST="$(find bin/targets/airoha/an7581/ -maxdepth 1 -type f -name "*.manifest" -print -quit)"
+          if [ -z "$MANIFEST" ]; then
+            echo "::error::Firmware package manifest was not generated"
+            exit 1
+          fi
+          for package in kmod-airoha-pon-frontend kmod-airoha-en7572 kmod-airoha-xpon; do
+            if ! grep -Eq "^\${package}[[:space:]]+-[[:space:]]" "$MANIFEST"; then
+              echo "::error::Required PON package is missing from firmware: $package"
+              exit 1
+            fi
+            echo "[OK] Firmware includes $package"
+          done
+
       - name: Organize output files
         run: |
           mkdir -p output
