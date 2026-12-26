@@ -337,7 +337,7 @@ jobs:
             exit 1
           fi
           for package in kmod-airoha-pon-frontend kmod-airoha-en7572 kmod-airoha-xpon; do
-            if ! grep -Eq "^\${package}[[:space:]]+-[[:space:]]" "$MANIFEST"; then
+            if ! grep -Eq "^${package}[[:space:]]+-[[:space:]]" "$MANIFEST"; then
               echo "::error::Required PON package is missing from firmware: $package"
               exit 1
             fi
