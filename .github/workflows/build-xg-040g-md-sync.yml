@@ -48,6 +48,7 @@ jobs:
       - name: Validate build preparation shell and embedded Python syntax
         run: |
           bash -n scripts/customize.sh
+          python3 -m py_compile scripts/report-package-sizes.py
           bash -n scripts/prepare-package-scan.sh
           perl -c scripts/feeds
           grep -Fq 'system("bash", "./scripts/prepare-package-scan.sh")' scripts/feeds || {
@@ -642,6 +643,36 @@ jobs:
           echo "=== Generated Firmware Artifacts ==="
           ls -lh
           echo "FIRMWARE_DIR=$PWD" >> $GITHUB_ENV
+
+      - name: Generate per-package size reports
+        run: |
+          set -euo pipefail
+          MANIFEST=$(find output -maxdepth 1 -type f -name '*.manifest' -print -quit)
+          test -n "$MANIFEST"
+          test -d bin/packages
+          TARGET_PACKAGE_DIR="bin/targets/airoha/an7581/packages"
+          test -d "$TARGET_PACKAGE_DIR" || {
+            echo "::error::Target APK directory is missing: $TARGET_PACKAGE_DIR"
+            exit 1
+          }
+          python3 scripts/report-package-sizes.py \
+            --manifest "$MANIFEST" \
+            --package-dir bin/packages \
+            --package-dir "$TARGET_PACKAGE_DIR" \
+            --output-dir output \
+            --apk-bin staging_dir/host/bin/apk \
+            --fail-on-missing
+          echo "=== Full package size report ==="
+          cat output/package-sizes.txt
+          {
+            echo "## Firmware package size report"
+            echo
+            echo "The report lists each manifest package as package name, version, APK archive size, and installed size."
+            echo
+            cat output/package-sizes.md
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "=== CSV package size report ==="
+          sed -n '1,15p' output/package-sizes.csv
 
       - name: Upload Firmware Artifacts
         uses: actions/upload-artifact@v4
