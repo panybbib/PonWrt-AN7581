@@ -64,8 +64,8 @@ fi
 restore_makefiles() {
     local restore_status=0
     local i
-    for i in "\${!ACTIVE_MAKEFILES[@]}"; do
-        cp -p "\${BACKUP_FILES[$i]}" "\${ACTIVE_MAKEFILES[$i]}" || restore_status=1
+    for i in "${!ACTIVE_MAKEFILES[@]}"; do
+        cp -p "${BACKUP_FILES[$i]}" "${ACTIVE_MAKEFILES[$i]}" || restore_status=1
     done
     if [[ -n "$BACKUP_DIR" && -d "$BACKUP_DIR" ]]; then
         rm -rf "$BACKUP_DIR" || restore_status=1
@@ -73,15 +73,15 @@ restore_makefiles() {
     return "$restore_status"
 }
 
-if (( \${#ACTIVE_MAKEFILES[@]} > 0 )); then
-    BACKUP_DIR="$(mktemp -d "\${RUNNER_TEMP:-\${TMPDIR:-/tmp}}/ponwrt-package-scan.XXXXXX")"
-    for i in "\${!ACTIVE_MAKEFILES[@]}"; do
-        BACKUP_FILES[$i]="$BACKUP_DIR/\${i}.Makefile"
-        cp -p "\${ACTIVE_MAKEFILES[$i]}" "\${BACKUP_FILES[$i]}"
+if (( ${#ACTIVE_MAKEFILES[@]} > 0 )); then
+    BACKUP_DIR="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ponwrt-package-scan.XXXXXX")"
+    for i in "${!ACTIVE_MAKEFILES[@]}"; do
+        BACKUP_FILES[$i]="$BACKUP_DIR/${i}.Makefile"
+        cp -p "${ACTIVE_MAKEFILES[$i]}" "${BACKUP_FILES[$i]}"
     done
     trap restore_makefiles EXIT
 
-    python3 - "\${OVERLAY_ARGS[@]}" <<'PY'
+    python3 - "${OVERLAY_ARGS[@]}" <<'PY'
 from pathlib import Path
 import sys
 
@@ -194,8 +194,8 @@ fi
 restore_makefiles() {
     local restore_status=0
     local i
-    for i in "\${!ACTIVE_MAKEFILES[@]}"; do
-        cp -p "\${BACKUP_FILES[$i]}" "\${ACTIVE_MAKEFILES[$i]}" || restore_status=1
+    for i in "${!ACTIVE_MAKEFILES[@]}"; do
+        cp -p "${BACKUP_FILES[$i]}" "${ACTIVE_MAKEFILES[$i]}" || restore_status=1
     done
     if [[ -n "$BACKUP_DIR" && -d "$BACKUP_DIR" ]]; then
         rm -rf "$BACKUP_DIR" || restore_status=1
@@ -203,15 +203,15 @@ restore_makefiles() {
     return "$restore_status"
 }
 
-if (( \${#ACTIVE_MAKEFILES[@]} > 0 )); then
-    BACKUP_DIR="$(mktemp -d "\${RUNNER_TEMP:-\${TMPDIR:-/tmp}}/ponwrt-package-scan.XXXXXX")"
-    for i in "\${!ACTIVE_MAKEFILES[@]}"; do
-        BACKUP_FILES[$i]="$BACKUP_DIR/\${i}.Makefile"
-        cp -p "\${ACTIVE_MAKEFILES[$i]}" "\${BACKUP_FILES[$i]}"
+if (( ${#ACTIVE_MAKEFILES[@]} > 0 )); then
+    BACKUP_DIR="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ponwrt-package-scan.XXXXXX")"
+    for i in "${!ACTIVE_MAKEFILES[@]}"; do
+        BACKUP_FILES[$i]="$BACKUP_DIR/${i}.Makefile"
+        cp -p "${ACTIVE_MAKEFILES[$i]}" "${BACKUP_FILES[$i]}"
     done
     trap restore_makefiles EXIT
 
-    python3 - "\${OVERLAY_ARGS[@]}" <<'PY'
+    python3 - "${OVERLAY_ARGS[@]}" <<'PY'
 from pathlib import Path
 import sys
 
