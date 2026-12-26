@@ -304,6 +304,16 @@ jobs:
           EN7572_SRC="feeds/pon_drivers/airoha-pon-frontends/src/airoha-en7572.c"
           EPON_SRC="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-epon.c"
           XPON_MAIN="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-main.c"
+          XPON_HDR="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h"
+
+          # Fail with a concrete path when a pinned feed layout changes.
+          for source in "$EN7572_SRC" "$EPON_SRC" "$XPON_MAIN" "$XPON_HDR"; do
+            if [ ! -f "$source" ]; then
+              echo "::error::Required pinned PON source file is missing: $source"
+              exit 1
+            fi
+          done
+
           grep -Fq "EN7572_READY_CONFIRM" "$EN7572_SRC"
           grep -Fq "airoha_xpon_reopen_work" "$XPON_MAIN"
           grep -Fq "reopen_holding" "$XPON_HDR"
