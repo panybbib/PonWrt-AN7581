@@ -48,6 +48,13 @@ jobs:
       - name: Validate build preparation shell and embedded Python syntax
         run: |
           bash -n scripts/customize.sh
+          bash -n scripts/prepare-package-scan.sh
+          grep -Fqx '# CONFIG_FEED_video is not set' configs/an7581.config || {
+            echo '::error::The Sync profile must keep the video Feed disabled'; exit 1;
+          }
+          if grep -Eq '^src-(git|svn|hg|bzr|link)[[:space:]]+video[[:space:]]' feeds.conf.default; then
+            echo '::error::The video Feed must not be added to feeds.conf.default'; exit 1;
+          fi
           python3 - <<'PY'
           import ast
           import re
@@ -217,11 +224,54 @@ jobs:
             }
           done
 
+          # scripts/feeds install -a calls prepare-tmpinfo before installing feed links.
+          # Keep repository-owned LuCI packages out of package/ for that initial scan,
+          # then restore them before customize.sh registers and patches the apps.
+          LOCAL_LUCI_STAGE="$(mktemp -d "$RUNNER_TEMP/ponwrt-local-luci.XXXXXX")"
+          LOCAL_LUCI_PATHS=(
+            package/luci-app-airoha-npu
+            package/luci-app-lucky
+            package/local/luci-app-pppoe-relay
+          )
+          restore_local_luci_packages() {
+            local status="$1"
+            local rel original staged
+            for rel in "${LOCAL_LUCI_PATHS[@]}"; do
+              original="$PWD/$rel"
+              staged="$LOCAL_LUCI_STAGE/$rel"
+              if [ -d "$staged" ]; then
+                if [ -e "$original" ] || [ -L "$original" ]; then
+                  echo "::error::Cannot restore staged local LuCI package over existing path: $rel" >&2
+                  status=1
+                  continue
+                fi
+                mkdir -p "$(dirname "$original")"
+                mv "$staged" "$original" || status=1
+              fi
+            done
+            rm -rf "$LOCAL_LUCI_STAGE" || status=1
+            return "$status"
+          }
+          trap 'restore_local_luci_packages "$?"' EXIT
+          for rel in "${LOCAL_LUCI_PATHS[@]}"; do
+            original="$PWD/$rel"
+            if [ ! -d "$original" ] || [ -L "$original" ]; then
+              echo "::error::Expected repository-owned LuCI package directory is missing: $rel" >&2
+              exit 1
+            fi
+            staged="$LOCAL_LUCI_STAGE/$rel"
+            mkdir -p "$(dirname "$staged")"
+            mv "$original" "$staged"
+            echo "[OK] Staged $rel outside package/ for the initial feed scan"
+          done
+
           ./scripts/feeds install -a 2>&1 | tee /tmp/feeds-install.log
           if grep -Fq "No feed for source package 'rust' found" /tmp/feeds-install.log; then
             echo "::error::Obsolete rust/host feed dependency remains during feed installation"
             exit 1
           fi
+          restore_local_luci_packages 0
+          trap - EXIT
 
       - name: Prepare custom packages
         run: |
