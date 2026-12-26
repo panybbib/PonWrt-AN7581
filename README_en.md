@@ -42,7 +42,7 @@ Each CI run builds **12 AN7581 PON device profiles** (`CONFIG_TARGET_MULTI_PROFI
 
 ### Supported AN7581 PON line modes
 
-The current AN7581 driver supports **XG-PON, XGS-PON, and 10G-EPON** (`epon-10g-1g` and `epon-10g-10g`). Conventional GPON and 1G-EPON (`epon-1g`) are not supported. `patches/13` rejects unsupported mode selections with `-EOPNOTSUPP`, preventing the unstable AN7581 GEPON PHY / 1G PCS bring-up path from being selected. This is a guardrail, not an implementation of GPON or 1G-EPON.
+The current AN7581 driver supports **XG-PON, XGS-PON, and 10G-EPON** (`epon-10g-1g` and `epon-10g-10g`). Conventional GPON and 1G-EPON (`epon-1g`) are not supported. `patches/13` rejects unsupported mode selections with `-EOPNOTSUPP`, preventing the unstable AN7581 GEPON PHY / 1G PCS bring-up path from being selected. This is a guardrail, not an implementation of GPON or 1G-EPON. Huawei GPON-specific OMCI managed entities in `patches/08` are management-plane compatibility only; they do not make GPON line mode operational.
 
 1. **Wi-Fi 6 Hardware Offload (WED v1 TX + 98K NPU RX) & Long-Run Stability (MT7916)**:
    - Kernel patches `990–998` + `948` and `mt76` patches `130–139` enable WED1 TX (`wed_enable=Y`, `wed_red_enable=Y`) and 98K NPU dual-core fast pipeline RX (`npu_enable=Y`, `npu_fast_flag=Y`) across HG5585F / ZN515XG-D / HM2004-DU (with clean NPU fallback) using cacheable `GFP_DMA32` RX pages; runtime-tunable via `/etc/modules.d/mt7915e`.
