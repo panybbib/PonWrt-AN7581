@@ -49,6 +49,10 @@ jobs:
         run: |
           bash -n scripts/customize.sh
           bash -n scripts/prepare-package-scan.sh
+          perl -c scripts/feeds
+          grep -Fq 'system("bash", "./scripts/prepare-package-scan.sh")' scripts/feeds || {
+            echo '::error::scripts/feeds must route get_installed through the guarded package scanner'; exit 1;
+          }
           grep -Fqx '# CONFIG_FEED_video is not set' configs/an7581.config || {
             echo '::error::The Sync profile must keep the video Feed disabled'; exit 1;
           }

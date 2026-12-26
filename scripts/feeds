@@ -296,7 +296,7 @@ sub get_feed($) {
 }
 
 sub get_installed() {
-	system("$mk -s prepare-tmpinfo OPENWRT_BUILD=");
+	system("bash", "./scripts/prepare-package-scan.sh") == 0 or die "ERROR: Failed to prepare package metadata index\n";
 	clear_packages();
 	parse_package_metadata("./tmp/.packageinfo");
 	%installed_pkg = %vpackage;

@@ -30,68 +30,96 @@ for makefile in "$FFMPEG_MAKEFILE" "$GST_MAKEFILE"; do
     }
 done
 
-# Confirm the installed feed links resolve to the audited feed sources.
-# This prevents editing a same-named repository-owned package by accident.
-[[ -L package/feeds/packages/ffmpeg ]] &&
-    [[ "$(readlink -f package/feeds/packages/ffmpeg)" == "$(readlink -f feeds/packages/multimedia/ffmpeg)" ]] || {
-    echo "::error::FFmpeg feed package link is missing or points to another source" >&2
-    exit 1
-}
-[[ -L package/feeds/packages/gst1-plugins-base ]] &&
-    [[ "$(readlink -f package/feeds/packages/gst1-plugins-base)" == "$(readlink -f feeds/packages/multimedia/gst1-plugins-base)" ]] || {
-    echo "::error::GStreamer base feed package link is missing or points to another source" >&2
-    exit 1
-}
+# Apply the metadata-only dependency view only for feed sources currently
+# linked into package/. During the first feeds-install scan neither link exists.
+ACTIVE_MAKEFILES=()
+OVERLAY_ARGS=()
+BACKUP_FILES=()
+BACKUP_DIR=""
 
-BACKUP_DIR="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ponwrt-package-scan.XXXXXX")"
-cp -p "$FFMPEG_MAKEFILE" "$BACKUP_DIR/ffmpeg.Makefile"
-cp -p "$GST_MAKEFILE" "$BACKUP_DIR/gst1-plugins-base.Makefile"
+if [[ -L package/feeds/packages/ffmpeg ]]; then
+    [[ "$(readlink -f package/feeds/packages/ffmpeg)" == "$(readlink -f feeds/packages/multimedia/ffmpeg)" ]] || {
+        echo "::error::FFmpeg feed package link points to an unexpected source" >&2
+        exit 1
+    }
+    ACTIVE_MAKEFILES+=("$FFMPEG_MAKEFILE")
+    OVERLAY_ARGS+=(ffmpeg "$FFMPEG_MAKEFILE")
+elif [[ -e package/feeds/packages/ffmpeg ]]; then
+    echo "::error::FFmpeg package path exists but is not the expected feed symlink" >&2
+    exit 1
+fi
+
+if [[ -L package/feeds/packages/gst1-plugins-base ]]; then
+    [[ "$(readlink -f package/feeds/packages/gst1-plugins-base)" == "$(readlink -f feeds/packages/multimedia/gst1-plugins-base)" ]] || {
+        echo "::error::GStreamer base package link points to an unexpected source" >&2
+        exit 1
+    }
+    ACTIVE_MAKEFILES+=("$GST_MAKEFILE")
+    OVERLAY_ARGS+=(gstreamer "$GST_MAKEFILE")
+elif [[ -e package/feeds/packages/gst1-plugins-base ]]; then
+    echo "::error::GStreamer base package path exists but is not the expected feed symlink" >&2
+    exit 1
+fi
 
 restore_makefiles() {
     local restore_status=0
-    if [[ -f "$BACKUP_DIR/ffmpeg.Makefile" ]]; then
-        cp -p "$BACKUP_DIR/ffmpeg.Makefile" "$FFMPEG_MAKEFILE" || restore_status=1
-    fi
-    if [[ -f "$BACKUP_DIR/gst1-plugins-base.Makefile" ]]; then
-        cp -p "$BACKUP_DIR/gst1-plugins-base.Makefile" "$GST_MAKEFILE" || restore_status=1
-    fi
-    if [[ -d "$BACKUP_DIR" ]]; then
+    local i
+    for i in "\${!ACTIVE_MAKEFILES[@]}"; do
+        cp -p "\${BACKUP_FILES[$i]}" "\${ACTIVE_MAKEFILES[$i]}" || restore_status=1
+    done
+    if [[ -n "$BACKUP_DIR" && -d "$BACKUP_DIR" ]]; then
         rm -rf "$BACKUP_DIR" || restore_status=1
     fi
     return "$restore_status"
 }
-trap restore_makefiles EXIT
 
-python3 - "$FFMPEG_MAKEFILE" "$GST_MAKEFILE" <<'PY'
+if (( \${#ACTIVE_MAKEFILES[@]} > 0 )); then
+    BACKUP_DIR="$(mktemp -d "\${RUNNER_TEMP:-\${TMPDIR:-/tmp}}/ponwrt-package-scan.XXXXXX")"
+    for i in "\${!ACTIVE_MAKEFILES[@]}"; do
+        BACKUP_FILES[$i]="$BACKUP_DIR/\${i}.Makefile"
+        cp -p "\${ACTIVE_MAKEFILES[$i]}" "\${BACKUP_FILES[$i]}"
+    done
+    trap restore_makefiles EXIT
+
+    python3 - "\${OVERLAY_ARGS[@]}" <<'PY'
 from pathlib import Path
 import sys
 
-ffmpeg = Path(sys.argv[1])
-gst = Path(sys.argv[2])
+args = sys.argv[1:]
+if len(args) % 2:
+    raise SystemExit("::error::Invalid multimedia scan overlay arguments")
 
-ffmpeg_text = ffmpeg.read_text(encoding="utf-8")
-ffmpeg_anchor = "\t+FFMPEG_VAAPI:libva \\\n"
-if ffmpeg_text.count(ffmpeg_anchor) != 1:
-    raise SystemExit(
-        "::error::FFmpeg VAAPI dependency anchor changed; refusing an unsafe scan overlay"
-    )
-ffmpeg.write_text(ffmpeg_text.replace(ffmpeg_anchor, "", 1), encoding="utf-8")
+for kind, raw_path in zip(args[0::2], args[1::2]):
+    path = Path(raw_path)
+    source = path.read_text(encoding="utf-8")
 
-gst_text = gst.read_text(encoding="utf-8")
-replacements = (
-    ("+libmesa +libwayland +libgudev", "+libgudev"),
-    ("+libgraphene +libjpeg +libpng", "+libjpeg +libpng"),
-)
-for old, new in replacements:
-    if gst_text.count(old) != 1:
-        raise SystemExit(
-            f"::error::GStreamer dependency anchor changed or duplicated: {old!r}"
+    if kind == "ffmpeg":
+        anchor = "\t+FFMPEG_VAAPI:libva \\\n"
+        if source.count(anchor) != 1:
+            raise SystemExit(
+                "::error::FFmpeg VAAPI dependency anchor changed; refusing an unsafe scan overlay"
+            )
+        source = source.replace(anchor, "", 1)
+    elif kind == "gstreamer":
+        replacements = (
+            ("+libmesa +libwayland +libgudev", "+libgudev"),
+            ("+libgraphene +libjpeg +libpng", "+libjpeg +libpng"),
         )
-    gst_text = gst_text.replace(old, new, 1)
-gst.write_text(gst_text, encoding="utf-8")
-print("[OK] Applied temporary FFmpeg VAAPI and GStreamer OpenGL dependency scan overlay")
-PY
+        for old, new in replacements:
+            if source.count(old) != 1:
+                raise SystemExit(
+                    f"::error::GStreamer dependency anchor changed or duplicated: {old!r}"
+                )
+            source = source.replace(old, new, 1)
+    else:
+        raise SystemExit(f"::error::Unknown multimedia scan overlay: {kind}")
 
+    path.write_text(source, encoding="utf-8")
+    print(f"[OK] Applied temporary {kind} optional-dependency scan overlay")
+PY
+else
+    echo "[INFO] No FFmpeg/GStreamer feed links are installed yet; running the initial package scan without media overlays."
+fi
 # Retain original source contents and timestamps. The generated package index
 # is the only artifact that sees the temporary metadata-only dependency view.
 set +e
