@@ -168,6 +168,14 @@ jobs:
           test -s files/lib/firmware/airoha/en7581_npu_data.bin
           NPU_LOAD_PATCH=target/linux/airoha/patches-6.18/181-v7.3-net-airoha-npu-load-the-firmware-without-the-sysfs-fall.patch
           grep -Fq 'request_firmware_direct(&fw, fw_name, dev)' "$NPU_LOAD_PATCH"
+          WIRED_FASTPATH_PATCH=target/linux/airoha/patches-6.18/998-01-net-airoha-fix-an7581-lan-fastpath.patch
+          test -s "$WIRED_FASTPATH_PATCH"
+          grep -Fq '!airoha_is_7581(eth) && airoha_is_lan_gdm_dev(dev)' "$WIRED_FASTPATH_PATCH"
+          if grep -Eq 'airoha_wed\.c|mtk_wed_|txfree_tbit|rx_tbit' "$WIRED_FASTPATH_PATCH"; then
+            echo "::error::WED-only source leaked into the wired LAN fast-path patch"
+            exit 1
+          fi
+          echo "[OK] AN7581 wired LAN fast-path fix is retained without WED dependencies."
           echo "[OK] Original EN7581 NPU firmware and direct firmware loader fix are retained."
 
       - name: Restore Build Cache
