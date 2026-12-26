@@ -53,15 +53,7 @@
  	u8 txwi[NPU_TXWI_LEN];
  } __packed;
  
-+enum airoha_npu_wlan_chip {
-+	AIROHA_NPU_WLAN_NONE,
-+	AIROHA_NPU_WLAN_MT7915,
-+	AIROHA_NPU_WLAN_MT7915_DBDC,
-+	AIROHA_NPU_WLAN_MT7916,
-+	AIROHA_NPU_WLAN_MT7990,
-+	AIROHA_NPU_WLAN_MT7992,
-+	AIROHA_NPU_WLAN_MT7996,
-+};
+
 +
  enum airoha_npu_wlan_set_cmd {
  	WLAN_FUNC_SET_WAIT_PCIE_ADDR,
