@@ -256,26 +256,20 @@ PY
 
 if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch" ]; then
     XPON_SRC="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c"
-    XPON_HDR="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h"
-    if ! grep -q "static bool xgpon_rx_overrun_recovery = true;" "$XPON_SRC" 2>/dev/null; then
-        echo "--> Applying sustained O5 RX MBI overrun recovery..."
+    if ! grep -Fq "static unsigned int rx_mbi_threshold = 3;" "$XPON_SRC" 2>/dev/null; then
+        echo "--> Applying default-enabled XG-PON RX MBI overrun recovery..."
         apply_feed_patch "./feeds/pon_drivers" "patches/05-pon-drivers-xgpon-rx-mbi-recovery.patch"
     fi
     for marker in \
-        "AIROHA_XGPON_RX_MBI_OVERRUN_WINDOW_MS" \
-        "AIROHA_XGPON_RX_MBI_OVERRUN_MIN_EVENTS" \
-        "AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS" \
-        "airoha_xpon_xgpon_check_rx_mbi_overrun_locked" \
-        "xgpon_rx_overrun_recovery"; do
-        grep -q "$marker" "$XPON_SRC" "$XPON_HDR" || {
-            echo "::error::PON MBI recovery marker missing: $marker" >&2
+        "static unsigned int rx_mbi_threshold = 3;" \
+        "module_param(rx_mbi_threshold, uint, 0644);" \
+        "atomic_cmpxchg(&xpon->mac_restart_pending, 0," \
+        "mod_delayed_work(system_wq, &xpon->link_work, 0)"; do
+        grep -Fq "$marker" "$XPON_SRC" || {
+            echo "::error::PON MBI default recovery marker missing: $marker" >&2
             exit 1
         }
     done
-    if grep -q "rx_mbi_threshold" "$XPON_SRC"; then
-        echo "::error::obsolete threshold-only MBI recovery remains in feed source" >&2
-        exit 1
-    fi
     ./scripts/feeds install -p pon_drivers -f
 fi
 
@@ -677,12 +671,12 @@ if "if (!next->mac_supported)" not in setter or "return -EOPNOTSUPP;" not in set
 makefile = Path("feeds/pon_drivers/airoha-xpon/Makefile")
 mk = makefile.read_text(encoding="utf-8")
 if mk.count("PKG_RELEASE:=74") == 1:
-    mk = mk.replace("PKG_RELEASE:=74", "PKG_RELEASE:=75", 1)
-elif mk.count("PKG_RELEASE:=75") != 1:
-    raise SystemExit("::error::Unexpected airoha-xpon release; expected 74 or 75")
+    mk = mk.replace("PKG_RELEASE:=74", "PKG_RELEASE:=76", 1)
+elif mk.count("PKG_RELEASE:=76") != 1:
+    raise SystemExit("::error::Unexpected airoha-xpon release; expected 74 or 76")
 makefile.write_text(mk, encoding="utf-8")
 print("[OK] PON mode table validated: XG-PON/XGS-PON/10G-EPON enabled; GPON/1G-EPON blocked")
-print("[OK] airoha-xpon package release set to 75")
+print("[OK] airoha-xpon package release set to 76")
 PY
     grep -Fq "PON line mode %s is not supported by this driver build" "$XPON_MODE" || {
         echo "::error::PON unsupported-mode guard is missing" >&2
