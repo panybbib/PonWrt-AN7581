@@ -316,7 +316,7 @@ jobs:
           grep -Fq "AIROHA_XPON_REOPEN_RELOAD_AT" "$XPON_HDR"
           grep -Fq "AIROHA_XPON_TX_DARK_MS" "$XPON_HDR"
           grep -Fq "PKG_RELEASE:=15" feeds/pon_drivers/airoha-pon-frontends/Makefile
-          grep -Fq "PKG_RELEASE:=74" feeds/pon_drivers/airoha-xpon/Makefile
+          grep -Fq "PKG_RELEASE:=75" feeds/pon_drivers/airoha-xpon/Makefile
 
           # LOID: make sure the protocol serializer and status API use the same identity.
           PON_CFG="feeds/pon_userspace/airoha-pon-daemons/src/src/config.rs"
