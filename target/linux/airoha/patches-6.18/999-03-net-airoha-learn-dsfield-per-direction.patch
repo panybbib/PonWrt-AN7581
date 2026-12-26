@@ -5,15 +5,15 @@ Subject: [PATCH] net: airoha: learn the DS field from each direction at bind tim
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
 @@ -5,7 +5,10 @@
   */
- 
- #include <linux/airoha-eth.h>
+
 +#include <linux/if_pppox.h>
 +#include <linux/if_vlan.h>
  #include <linux/ip.h>
-+#include <linux/ppp_defs.h>
- #include <linux/jhash.h>
- #include <linux/seq_file.h>
  #include <linux/ipv6.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
++#include <linux/ppp_defs.h>
+ #include <linux/rhashtable.h>
 @@ -1201,6 +1204,73 @@
  static bool airoha_ppe_fin_data_skb(struct sk_buff *skb,
  				    const struct airoha_foe_entry *hwe);
