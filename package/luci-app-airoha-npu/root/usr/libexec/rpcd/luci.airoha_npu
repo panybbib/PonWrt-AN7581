@@ -921,7 +921,7 @@ discover_gdms() {
 load_static_cache() {
 	if [ -z "$ROOT" ] && [ -r "$STATIC_CACHE" ]; then
 		. "$STATIC_CACHE" 2>/dev/null
-		if [ "$C_CACHE_VER" = "3" ] && [ -n "$C_SOC" ] && [ "$C_NPU_LOADED" = "true" ]; then
+		if [ "$C_CACHE_VER" = "4" ] && [ -n "$C_SOC" ] && [ "$C_NPU_LOADED" = "true" ]; then
 			return 0
 		fi
 	fi
@@ -975,13 +975,25 @@ load_static_cache() {
 		C_NPU_DEVICE=$(ls -1 "$npu_driver_path" 2>/dev/null | grep '\.npu$' | head -1)
 		[ -n "$C_NPU_DEVICE" ] && C_NPU_LOADED="true"
 	fi
+	# Prefer driver-published firmware/core data over IRQ-count heuristics.
+	C_NPU_CORES=0
+	if [ -n "$C_NPU_DEVICE" ]; then
+		local npu_sysfs="$npu_driver_path/$C_NPU_DEVICE" driver_fw
+		if [ -r "$npu_sysfs/num_cores" ]; then
+			C_NPU_CORES=$(as_uint "$(cat "$npu_sysfs/num_cores" 2>/dev/null || true)")
+		fi
+		if [ -r "$npu_sysfs/fw_version" ]; then
+			driver_fw=$(cat "$npu_sysfs/fw_version" 2>/dev/null | tr -d '\r\n')
+			[ -n "$driver_fw" ] && C_NPU_VER="$driver_fw"
+		fi
+	fi
 
 	C_NPU_CLOCK=0
 	if [ -f "${ROOT}/sys/kernel/debug/clk/npu/clk_rate" ]; then
 		C_NPU_CLOCK=$(as_uint "$(cat "${ROOT}/sys/kernel/debug/clk/npu/clk_rate" 2>/dev/null)")
 	fi
 
-	C_NPU_CORES=$(grep -c "airoha-npu-wdt" "${ROOT}/proc/interrupts" 2>/dev/null || true)
+	[ -n "${C_NPU_CORES:-}" ] || C_NPU_CORES=0
 	C_NPU_CORES=$(as_uint "${C_NPU_CORES:-0}")
 
 	parse_dt_reserved_memory "$C_SOC"
@@ -1060,11 +1072,11 @@ load_static_cache() {
 	C_NPU_DEVICE_E=$(json_escape "${C_NPU_DEVICE:-}")
 	C_QDMA_POOL_PROFILE_E=$(json_escape "$C_QDMA_POOL_PROFILE")
 	to_uint "${C_NPU_CLOCK:-0}"; C_NPU_CLOCK=$_U
-	C_CACHE_VER=3
+	C_CACHE_VER=4
 
 	if [ -z "$ROOT" ]; then
 		{
-			printf 'C_CACHE_VER=3\n'
+			printf 'C_CACHE_VER=4\n'
 			printf 'C_SOC=%s\n' "$(sh_quote "$C_SOC")"
 			printf 'C_BOARD_MODEL=%s\n' "$(sh_quote "$C_BOARD_MODEL")"
 			printf 'C_BOARD_MODEL_E=%s\n' "$(sh_quote "$C_BOARD_MODEL_E")"

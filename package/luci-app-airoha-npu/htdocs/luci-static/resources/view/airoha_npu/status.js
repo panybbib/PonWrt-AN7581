@@ -201,6 +201,26 @@ var _st = {
 };
 
 var PSE_PORT_MAP = ['CDM1', 'GDM1', 'GDM2', 'GDM3', 'PPE1', 'CDM2', 'CDM3', 'CDM4', 'PPE2', 'GDM4'];
+
+function gdmPortDescription(meta) {
+	switch (Number(meta && meta.id)) {
+	case 1: return _('Internal Switch (MT7530 / LAN2-LAN4)');
+	case 2: return _('PON Uplink (GEM / WAN)');
+	case 4: return _('LAN1 (EN8811H 2.5G)');
+	default: return (meta && meta.label) || ('GDM' + (meta && meta.id || '?'));
+	}
+}
+
+function npuCoreCount(st) {
+	var count = Number(st && st.npu_cores);
+	return Number.isFinite(count) && count > 0 ? String(Math.floor(count)) : null;
+}
+
+function npuCoreBadge(st) {
+	var count = npuCoreCount(st);
+	return count ? count + 'x' : _('N/A');
+}
+
 var OC_TESTED_MHZ = 1400;
 
 /* ── Formatting & IPv6 Helpers ── */
@@ -1478,7 +1498,7 @@ function renderTopologySection() {
 		return m.enabled || gr.tx > 0 || gr.rx > 0;
 	});
 	if (!activeGdms.length) {
-		activeGdms = [{ id: 1, pse_port: 1, label: 'GDM1' }, { id: 2, pse_port: 2, label: 'GDM2' }, { id: 4, pse_port: 9, label: 'GDM4' }];
+		activeGdms = [{ id: 1, pse_port: 1, label: 'Internal Switch (MT7530 / LAN2-LAN4)' }, { id: 2, pse_port: 2, label: 'PON Uplink (GEM / WAN)' }, { id: 4, pse_port: 9, label: 'LAN1 (EN8811H 2.5G)' }];
 	}
 	var socSvg = makeSvgEl('svg', { 'class': 'anpu-topo-svg' });
 	var sel = _st.selectedSocNode;
@@ -1510,12 +1530,12 @@ function renderTopologySection() {
 			var rateLine = (gr.txMbps > 0.01 || gr.rxMbps > 0.01)
 				? ('\u2191 ' + fmtRate(gr.txMbps) + '  \u2193 ' + fmtRate(gr.rxMbps))
 				: (_('TX') + ' ' + fmtK(gr.tx) + '  ' + _('RX') + ' ' + fmtK(gr.rx));
-			return socNode('gdm' + m.id, 'GDM' + m.id, 'P' + m.pse_port, rateLine, m.label || '');
+			return socNode('gdm' + m.id, 'GDM' + m.id, 'P' + m.pse_port, rateLine, gdmPortDescription(m));
 		})),
 		E('div', { 'class': 'anpu-topo-col anpu-topo-col-c' }, [
 			socNode('ppe', _('PPE Engines'), 'P4+P8', fmtRate(M.hwMbps) + ' (' + M.offloadPct.toFixed(1) + '%)', _('Bound') + ' ' + (st.offload_bound || 0) + ' / ' + _('Total') + ' ' + (st.offload_total || 0), 'border-left:3px solid ' + cHw),
 			socNode('pse', 'PSE + QDMA0', M.q0 && M.q0.wred ? _('WRED On') : 'PSE', 'PSE ' + M.psePct.toFixed(1) + '%', M.q0 ? ('Q0 ' + M.q0.free + '/' + M.q0.total) : (_('Free') + ' ' + M.pseFree), 'border-left:3px solid #0284c7'),
-			socNode('npu', 'RISC-V NPU', (st.npu_cores || 0) + 'x', npuLine1, npuLine2, 'border-left:3px solid ' + (hasWifi ? cWifi : 'var(--anpu-pri)'))
+			socNode('npu', 'RISC-V NPU', npuCoreBadge(st), npuLine1, npuLine2, 'border-left:3px solid ' + (hasWifi ? cWifi : 'var(--anpu-pri)'))
 		]),
 		E('div', { 'class': 'anpu-topo-col anpu-topo-col-r' }, [
 			socNode('cdm1', 'CDM1', 'P0', _('HW Offload: %s%%').format(M.offloadPct.toFixed(1)), _('CPU: %s').format(fmtK((fe.cdm1 || {}).rx_cpu)) + ' / ' + _('HWF: %s').format(fmtK((fe.cdm1 || {}).rx_hwf))),
@@ -1527,12 +1547,12 @@ function renderTopologySection() {
 	var socMob = E('div', { 'class': 'anpu-topo-mob' }, [
 		E('div', { 'style': 'display:grid;grid-template-columns:1fr 1fr;gap:6px' }, activeGdms.map(function(m) {
 			var gr = M.gdmRates[m.id] || {};
-			return socNode('gdm' + m.id, 'GDM' + m.id, 'P' + m.pse_port, fmtRate(gr.txMbps + gr.rxMbps), m.label || '');
+			return socNode('gdm' + m.id, 'GDM' + m.id, 'P' + m.pse_port, fmtRate(gr.txMbps + gr.rxMbps), gdmPortDescription(m));
 		})),
 		socNode('ppe', _('PPE Engines'), 'P4+P8', fmtRate(M.hwMbps) + ' (' + M.offloadPct.toFixed(1) + '%)', _('Bound') + ' ' + (st.offload_bound || 0), 'border-left:3px solid ' + cHw),
 		E('div', { 'style': 'display:grid;grid-template-columns:1fr 1fr;gap:6px' }, [
 			socNode('pse', 'PSE/QDMA0', M.psePct.toFixed(1) + '%', M.q0 ? ('Q0 ' + M.q0.free + '/' + M.q0.total) : '-', ''),
-			socNode('npu', 'NPU', hasWifi ? ('P7 IQ ' + M.p7.iq) : ((st.npu_cores || 0) + 'x'), npuLine1, '')
+			socNode('npu', 'NPU', hasWifi ? ('P7 IQ ' + M.p7.iq) : npuCoreBadge(st), npuLine1, '')
 		]),
 		socNode('cpu', 'Cortex-A53 / CDM', M.sirqPct.toFixed(1) + '%', fmtRate(M.cpuMbps), (st.cpu_temp ? st.cpu_temp + ' \u00b0C' : ''), 'border-left:3px solid ' + cWarn)
 	]);
@@ -1882,9 +1902,15 @@ function updateAllDom() {
 		elNpuBadge.textContent = st.npu_loaded ? _('Active') : _('Not Active');
 	}
 	var elNpuDev = document.getElementById('anpu-npu-dev');
-	if (elNpuDev) elNpuDev.textContent = (st.npu_device || '-') + ' \u00b7 ' + (st.npu_clock ? (st.npu_clock / 1e6).toFixed(0) + ' MHz' : _('N/A')) + ' \u00b7 ' + _('%d cores').format(st.npu_cores || 0);
+	if (elNpuDev) elNpuDev.textContent = st.npu_device || '-';
+	var npuCores = npuCoreCount(st);
+	var npuCoreSummary = npuCores ? _('%s cores').format(npuCores) : _('N/A');
 	var elNpuFw = document.getElementById('anpu-npu-fw');
-	if (elNpuFw) elNpuFw.textContent = st.npu_version || _('N/A');
+	if (elNpuFw) elNpuFw.textContent = [
+		st.npu_version || _('N/A'),
+		st.npu_clock ? (st.npu_clock / 1e6).toFixed(0) + ' MHz' : _('N/A'),
+		npuCoreSummary
+		].join(' | ');
 	var elNpuMem = document.getElementById('anpu-npu-mem');
 	if (elNpuMem) elNpuMem.textContent = formatMemSummary(st);
 	var hasWifi = !!M.hasWifi;
@@ -1905,7 +1931,7 @@ function updateAllDom() {
 			}
 		} else {
 			if (elNpuRow4Lbl) elNpuRow4Lbl.textContent = _('Hardware Interfaces');
-			var portLabels = activeGdmMeta.map(function(m) { return m.label || ('GDM' + m.id); }).filter(Boolean);
+			var portLabels = activeGdmMeta.map(function(m) { return gdmPortDescription(m); }).filter(Boolean);
 			elNpuIbss.textContent = portLabels.length ? portLabels.join(' \u00b7 ') : _('N/A');
 		}
 	}
@@ -2074,7 +2100,7 @@ function updateAllDom() {
 							E('span', { 'style': 'display:inline-flex;align-items:center;gap:6px;min-width:0' }, [
 								E('span', { 'class': 'anpu-dot', 'style': 'background:' + dotCol }),
 								E('strong', { 'style': 'font-size:12px;white-space:nowrap' }, 'GDM' + m.id),
-								E('span', { 'class': 'anpu-mono anpu-muted', 'style': 'font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', 'title': m.label || '' }, m.label || '')
+								E('span', { 'class': 'anpu-mono anpu-muted', 'style': 'font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', 'title': gdmPortDescription(m) }, gdmPortDescription(m))
 							]),
 							E('span', { 'class': 'anpu-mono anpu-nowrap', 'style': 'font-size:11.5px;font-weight:600;color:' + (hasDrop ? 'var(--anpu-err)' : (totM > 0.05 ? 'var(--anpu-fg)' : 'var(--anpu-muted)')) },
 								hasDrop ? _('Drop %s').format(fmtK(gr.drop)) : rateTxt)
@@ -2260,7 +2286,7 @@ return view.extend({
 					]),
 					E('ul', { 'class': 'anpu-dl' }, [
 						E('li', { 'class': 'anpu-dl-row' }, [E('span', { 'class': 'anpu-muted' }, _('NPU Device')), E('span', { 'id': 'anpu-npu-dev', 'class': 'anpu-mono' }, '-')]),
-						E('li', { 'class': 'anpu-dl-row' }, [E('span', { 'class': 'anpu-muted' }, _('Firmware / Clock / Cores')), E('span', { 'id': 'anpu-npu-fw', 'class': 'anpu-mono anpu-break' }, '-')]),
+						E('li', { 'class': 'anpu-dl-row' }, [E('span', { 'class': 'anpu-muted' }, _('Firmware / Clock / NPU Cores (driver-reported)')), E('span', { 'id': 'anpu-npu-fw', 'class': 'anpu-mono anpu-break' }, '-')]),
 						E('li', { 'class': 'anpu-dl-row' }, [E('span', { 'class': 'anpu-muted' }, _('Reserved Memory')), E('span', { 'id': 'anpu-npu-mem', 'class': 'anpu-mono anpu-break' }, '-')]),
 						E('li', { 'class': 'anpu-dl-row' }, [E('span', { 'id': 'anpu-npu-row4-lbl', 'class': 'anpu-muted' }, _('Intra-BSS Wi-Fi Offload')), E('span', { 'id': 'anpu-npu-ibss', 'class': 'anpu-mono anpu-break' }, '-')]),
 						E('li', { 'class': 'anpu-dl-row' }, [E('span', { 'class': 'anpu-muted' }, _('SoC') + ' / ' + _('CPU Temperature')), E('span', { 'id': 'anpu-npu-soc', 'class': 'anpu-mono' }, '-')])
