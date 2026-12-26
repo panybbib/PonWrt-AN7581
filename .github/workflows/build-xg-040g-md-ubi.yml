@@ -328,6 +328,22 @@ jobs:
           echo "=== CSV package size report ==="
           sed -n '1,15p' output/package-sizes.csv
 
+      - name: Verify PON frontend packages in firmware manifest
+        run: |
+          set -euo pipefail
+          MANIFEST="$(find output -maxdepth 1 -type f -name '*.manifest' -print -quit)"
+          if [ -z "$MANIFEST" ]; then
+            echo "::error::Firmware package manifest was not generated"
+            exit 1
+          fi
+          for package in kmod-airoha-pon-frontend kmod-airoha-en7572 kmod-airoha-xpon; do
+            if ! grep -Eq "^\${package}[[:space:]]+-[[:space:]]" "$MANIFEST"; then
+              echo "::error::Required PON package is missing from firmware: $package"
+              exit 1
+            fi
+            echo "[OK] Firmware includes $package"
+          done
+
       - name: Upload Firmware Artifacts
         uses: actions/upload-artifact@v4
         with:
