@@ -15,7 +15,7 @@ done
 # The source packages remain installed and available. Only optional VAAPI /
 # OpenGL dependencies are omitted from this metadata scan because none of
 # their package outputs or feature options is selected in the router profile.
-SELECTED_MEDIA_RE='^(CONFIG_PACKAGE_(ffmpeg|ffprobe|libffmpeg[^=]*|gst1-[^=]*|gstreamer1[^=]*|libgst1[^=]*|libgstreamer1)|CONFIG_FFMPEG_VAAPI)=(y|m)
+SELECTED_MEDIA_RE='^(CONFIG_PACKAGE_(ffmpeg|ffprobe|libffmpeg[^=]*|gst1-[^=]*|gstreamer1[^=]*|libgst1[^=]*|libgstreamer1)|CONFIG_FFMPEG_VAAPI)=(y|m)'
 if grep -En "$SELECTED_MEDIA_RE" "${CONFIG_FILES[@]}"; then
     echo "::error::A FFmpeg/GStreamer package or VAAPI feature is selected; refusing scan-only dependency suppression" >&2
     exit 1
