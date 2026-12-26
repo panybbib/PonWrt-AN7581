@@ -640,6 +640,57 @@ PY
     ./scripts/feeds install -p pon_drivers -f
 fi
 
+# 6.1 Reject PON line modes that the AN7581 MAC does not implement safely.
+# XG-PON / XGS-PON / 10G-EPON remain enabled; GPON and 1G-EPON must not be selectable.
+if [ -d "./feeds/pon_drivers" ] && [ -f "$TOP_DIR/patches/13-pon-drivers-reject-unsupported-modes.patch" ]; then
+    XPON_MODE="./feeds/pon_drivers/airoha-xpon/src/airoha-xpon-mode.c"
+    if ! grep -Fq "PON line mode %s is not supported by this driver build" "$XPON_MODE" 2>/dev/null; then
+        echo "--> Applying AN7581 unsupported GPON / EPON-1G mode guard..."
+        apply_feed_patch "./feeds/pon_drivers" "patches/13-pon-drivers-reject-unsupported-modes.patch"
+    fi
+
+    python3 - <<'PY'
+from pathlib import Path
+
+path = Path("feeds/pon_drivers/airoha-xpon/src/airoha-xpon-mode.c")
+source = path.read_text(encoding="utf-8")
+entries = {}
+for entry in source.split("\n\t},"):
+    for name in ("gpon", "xgpon", "xgspon", "epon-1g", "epon-10g-1g", "epon-10g-10g"):
+        if f'.name = "{name}"' in entry:
+            if name in entries:
+                raise SystemExit(f"::error::Duplicate PON mode entry: {name}")
+            entries[name] = entry
+required = {"gpon", "xgpon", "xgspon", "epon-1g", "epon-10g-1g", "epon-10g-10g"}
+if set(entries) != required:
+    raise SystemExit(f"::error::Unexpected PON mode table: {sorted(entries)}")
+for name in ("gpon", "epon-1g"):
+    if ".mac_supported = true" in entries[name]:
+        raise SystemExit(f"::error::Unsupported mode is still enabled: {name}")
+for name in ("xgpon", "xgspon", "epon-10g-1g", "epon-10g-10g"):
+    if ".mac_supported = true" not in entries[name]:
+        raise SystemExit(f"::error::Supported mode was unexpectedly disabled: {name}")
+setter = source.split("int airoha_xpon_set_mode_locked", 1)[-1]
+if "if (!next->mac_supported)" not in setter or "return -EOPNOTSUPP;" not in setter:
+    raise SystemExit("::error::Unsupported PON modes are not rejected at mode-set time")
+
+makefile = Path("feeds/pon_drivers/airoha-xpon/Makefile")
+mk = makefile.read_text(encoding="utf-8")
+if mk.count("PKG_RELEASE:=74") == 1:
+    mk = mk.replace("PKG_RELEASE:=74", "PKG_RELEASE:=75", 1)
+elif mk.count("PKG_RELEASE:=75") != 1:
+    raise SystemExit("::error::Unexpected airoha-xpon release; expected 74 or 75")
+makefile.write_text(mk, encoding="utf-8")
+print("[OK] PON mode table validated: XG-PON/XGS-PON/10G-EPON enabled; GPON/1G-EPON blocked")
+print("[OK] airoha-xpon package release set to 75")
+PY
+    grep -Fq "PON line mode %s is not supported by this driver build" "$XPON_MODE" || {
+        echo "::error::PON unsupported-mode guard is missing" >&2
+        exit 1
+    }
+    ./scripts/feeds install -p pon_drivers -f
+fi
+
 if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/02-pon-userspace-loid-padding-wire-view.patch" ]; then
     echo "--> Applying LOID padding & wire byte preview patch to pon_userspace..."
     apply_feed_patch "./feeds/pon_userspace" "patches/02-pon-userspace-loid-padding-wire-view.patch"
