@@ -330,7 +330,7 @@ definitions = {
     "AIROHA_XPON_TX_DARK_MS": "5000",
 }
 if source.count(anchor) != 1:
-    raise SystemExit("::error::PON05 constants anchor missing/ambiguous for EPON reopen overlay")
+    raise SystemExit("::error::Stable xPON recovery anchor missing/ambiguous for EPON reopen overlay")
 
 import re
 missing = []
