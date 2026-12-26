@@ -314,14 +314,14 @@ PY
     ./scripts/feeds install -p pon_drivers -f
 fi
 
-# PON01 and PON05 both extend the private xPON header. Keep their constants
-# together after applying PON05 first, then PON01's independent driver changes.
+# Keep EPON recovery constants anchored to the pinned driver's stable
+# recovery-timing block; the current PON05 patch no longer adds a header constant.
 python3 - <<'PY'
 from pathlib import Path
 
 header = Path("feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h")
 source = header.read_text(encoding="utf-8")
-anchor = "#define AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS 60000\n"
+anchor = "#define AIROHA_XPON_FULL_REINIT_PERIOD 5\n"
 definitions = {
     "AIROHA_XPON_REOPEN_DISCHARGE_MS": "1000",
     "AIROHA_XPON_REOPEN_MIN_MS": "5000",
