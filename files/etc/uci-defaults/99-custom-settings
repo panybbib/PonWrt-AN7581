@@ -76,82 +76,89 @@ chmod -x /usr/libexec/rpcd/luci.airoha_npu.bak 2>/dev/null || true
 
 # 1.3 预置单线复用异 VLAN IPTV 桥接（pon0.45 IGMP 上行 + pon0.50 组播下行）
 # 分别配置 bridge-port、bridge device 和 interface，避免部分配置已存在时漏建其他对象。
-uci -q set network.pon0_45=bridge-port
-uci -q set network.pon0_45.device='pon0.45'
-uci -q set network.pon0_45.isolate='1'
-uci -q set network.pon0_50=bridge-port
-uci -q set network.pon0_50.device='pon0.50'
-uci -q set network.pon0_50.isolate='1'
-uci -q set network.pon0_50.learning='0'
-
-uci -q set network.br_iptv=device
-uci -q set network.br_iptv.name='br-iptv'
-uci -q set network.br_iptv.type='bridge'
-uci -q set network.br_iptv.igmp_snooping='0'
-uci_add_list_once network.br_iptv.ports 'pon0.45'
-uci_add_list_once network.br_iptv.ports 'pon0.50'
-
-if ! uci -q get network.iptv >/dev/null 2>&1; then
-    uci -q set network.iptv=interface
-    uci -q set network.iptv.proto='static'
-    uci -q set network.iptv.device='br-iptv'
-    uci -q set network.iptv.ipaddr='169.254.50.2'
-    uci -q set network.iptv.netmask='255.255.255.0'
-    uci -q set network.iptv.defaultroute='0'
-    uci -q set network.iptv.peerdns='0'
-    uci -q set network.iptv.delegate='0'
-fi
-uci -q commit network
-
+#
+#uci -q set network.pon0_45=bridge-port
+#uci -q set network.pon0_45.device='pon0.45'
+#uci -q set network.pon0_45.isolate='1'
+#
+#uci -q set network.pon0_50=bridge-port
+#uci -q set network.pon0_50.device='pon0.50'
+#uci -q set network.pon0_50.isolate='1'
+#uci -q set network.pon0_50.learning='0'
+#
+#uci -q set network.br_iptv=device
+#uci -q set network.br_iptv.name='br-iptv'
+#uci -q set network.br_iptv.type='bridge'
+#uci -q set network.br_iptv.igmp_snooping='0'
+#uci_add_list_once network.br_iptv.ports 'pon0.45'
+#uci_add_list_once network.br_iptv.ports 'pon0.50'
+#
+#if ! uci -q get network.iptv >/dev/null 2>&1; then
+#    uci -q set network.iptv=interface
+#    uci -q set network.iptv.proto='static'
+#    uci -q set network.iptv.device='br-iptv'
+#    uci -q set network.iptv.ipaddr='169.254.50.2'
+#    uci -q set network.iptv.netmask='255.255.255.0'
+#    uci -q set network.iptv.defaultroute='0'
+#    uci -q set network.iptv.peerdns='0'
+#    uci -q set network.iptv.delegate='0'
+#
+#
+#fi
+#uci -q commit network
+#
 # IPTV zone 和规则独立补齐，不因 zone 已存在而跳过规则创建
-uci -q set firewall.iptv=zone
-uci -q set firewall.iptv.name='iptv'
-uci -q set firewall.iptv.input='DROP'
-uci -q set firewall.iptv.output='ACCEPT'
-uci -q set firewall.iptv.forward='DROP'
-uci_add_list_once firewall.iptv.network 'iptv'
-uci -q set firewall.allow_iptv_igmp=rule
-uci -q set firewall.allow_iptv_igmp.name='Allow-IPTV-IGMP'
-uci -q set firewall.allow_iptv_igmp.src='iptv'
-uci -q set firewall.allow_iptv_igmp.proto='igmp'
-uci -q set firewall.allow_iptv_igmp.target='ACCEPT'
-uci -q set firewall.allow_iptv_mcast=rule
-uci -q set firewall.allow_iptv_mcast.name='Allow-IPTV-Multicast'
-uci -q set firewall.allow_iptv_mcast.src='iptv'
-uci -q set firewall.allow_iptv_mcast.proto='udp'
-uci -q set firewall.allow_iptv_mcast.dest_ip='224.0.0.0/4'
-uci -q set firewall.allow_iptv_mcast.target='ACCEPT'
-uci -q commit firewall
+#
+#uci -q set firewall.iptv=zone
+#uci -q set firewall.iptv.name='iptv'
+#uci -q set firewall.iptv.input='DROP'
+#uci -q set firewall.iptv.output='ACCEPT'
+#uci -q set firewall.iptv.forward='DROP'
+#uci_add_list_once firewall.iptv.network 'iptv'
+#
+#uci -q set firewall.allow_iptv_igmp=rule
+#uci -q set firewall.allow_iptv_igmp.name='Allow-IPTV-IGMP'
+#uci -q set firewall.allow_iptv_igmp.src='iptv'
+#uci -q set firewall.allow_iptv_igmp.proto='igmp'
+#uci -q set firewall.allow_iptv_igmp.target='ACCEPT'
+#
+#uci -q set firewall.allow_iptv_mcast=rule
+#uci -q set firewall.allow_iptv_mcast.name='Allow-IPTV-Multicast'
+#uci -q set firewall.allow_iptv_mcast.src='iptv'
+#uci -q set firewall.allow_iptv_mcast.proto='udp'
+#uci -q set firewall.allow_iptv_mcast.dest_ip='224.0.0.0/4'
+#uci -q set firewall.allow_iptv_mcast.target='ACCEPT'
+#uci -q commit firewall
 
 # 2. 预置 rtp2httpd 高性能组播/RTSP/FCC 代理参数
-if [ -f /etc/config/rtp2httpd ]; then
-    uci -q delete rtp2httpd.@rtp2httpd[0]
-    uci -q delete rtp2httpd.@instance[0]
-    uci -q batch <<'UCIEOF'
-set rtp2httpd.main=instance
-set rtp2httpd.main.enabled='1'
-del rtp2httpd.main.listen
-add_list rtp2httpd.main.listen='4022'
-set rtp2httpd.main.upstream_interface='br-iptv'
-set rtp2httpd.main.noudpxy='0'
-set rtp2httpd.main.workers='1'
-set rtp2httpd.main.maxclients='20'
-set rtp2httpd.main.buffer_pool_max_size='16384'
-set rtp2httpd.main.udp_rcvbuf_size='4194304'
-set rtp2httpd.main.external_m3u='file:///www/iptv.m3u'
-commit rtp2httpd
-UCIEOF
-fi
-
-if [ -f /etc/config/msd_lite ]; then
-    uci -q set msd_lite.@instance[0].enabled='0'
-    uci -q commit msd_lite
-fi
-
-if [ -f /etc/config/udpxy ]; then
-    uci -q set udpxy.@udpxy[0].disabled='1'
-    uci -q commit udpxy
-fi
+#if [ -f /etc/config/rtp2httpd ]; then
+#    uci -q delete rtp2httpd.@rtp2httpd[0]
+#    uci -q delete rtp2httpd.@instance[0]
+#    uci -q batch <<'UCIEOF'
+#set rtp2httpd.main=instance
+#set rtp2httpd.main.enabled='1'
+#del rtp2httpd.main.listen
+#add_list rtp2httpd.main.listen='4022'
+#set rtp2httpd.main.upstream_interface='br-iptv'
+#set rtp2httpd.main.noudpxy='0'
+#set rtp2httpd.main.workers='1'
+#set rtp2httpd.main.maxclients='20'
+#set rtp2httpd.main.buffer_pool_max_size='16384'
+#set rtp2httpd.main.udp_rcvbuf_size='4194304'
+#set rtp2httpd.main.external_m3u='file:///www/iptv.m3u'
+#commit rtp2httpd
+#UCIEOF
+#fi
+#
+#if [ -f /etc/config/msd_lite ]; then
+#    uci -q set msd_lite.@instance[0].enabled='0'
+#    uci -q commit msd_lite
+#fi
+#
+#if [ -f /etc/config/udpxy ]; then
+#    uci -q set udpxy.@udpxy[0].disabled='1'
+#    uci -q commit udpxy
+#fi
 
 # 3.1 默认停用空转的 ttyd 开机自启（保留软件包与 LuCI 入口，按需启用即可，节省 ~4MiB 常驻内存）
 if [ -x /etc/init.d/ttyd ]; then
@@ -232,7 +239,6 @@ if [ -n "$LAN_IP" ]; then
 set firewall.ntp_redirect=redirect
 set firewall.ntp_redirect.name='Redirect-NTP'
 set firewall.ntp_redirect.src='lan'
-set firewall.ntp_redirect.family='ipv4'
 set firewall.ntp_redirect.proto='udp'
 set firewall.ntp_redirect.src_dport='123'
 set firewall.ntp_redirect.dest_ip='$LAN_IP'
