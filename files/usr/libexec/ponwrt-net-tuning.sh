@@ -1,7 +1,7 @@
 #!/bin/sh
 # PonWrt AN7581: Nokia XG-040G-MD wired/PON tuning
 # Selectively synced from wuziwei/ponwrt-AN7581@4b24245bf34aeccf4534177680a4f56845ccd1ef.
-# This board has no Wi-Fi module; WLAN/WED/MT76/Tailscale/Honk tuning is intentionally excluded.
+# This board has no Wi-Fi module; wireless and optional-service tuning is intentionally excluded.
 
 tune_netdev() {
     local dev="$1" q eth_port
