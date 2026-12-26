@@ -49,12 +49,3 @@
  #endif
  
  #define NPU_NUM_CORES		8
-@@ -112,6 +133,16 @@
- 	u8 txwi[NPU_TXWI_LEN];
- } __packed;
- 
-
-+
- enum airoha_npu_wlan_set_cmd {
- 	WLAN_FUNC_SET_WAIT_PCIE_ADDR,
- 	WLAN_FUNC_SET_WAIT_DESC,
