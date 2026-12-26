@@ -292,15 +292,13 @@ jobs:
           test "$ACTUAL_PON_DRIVERS_COMMIT" = "$EXPECTED_PON_DRIVERS_COMMIT"
           test "$ACTUAL_PON_USERSPACE_COMMIT" = "$EXPECTED_PON_USERSPACE_COMMIT"
 
-          # PON05: O5-only RX MBI storm recovery.
+          # PON05: default-enabled RX MBI overrun recovery and immediate work scheduling.
           XPON_SRC="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-xgpon.c"
-          XPON_HDR="feeds/pon_drivers/airoha-xpon/src/airoha-xpon-private.h"
-          grep -Fq "xgpon_rx_overrun_recovery = true" "$XPON_SRC"
-          grep -Fq "AIROHA_XGPON_RX_MBI_OVERRUN_WINDOW_MS" "$XPON_HDR"
-          grep -Fq "AIROHA_XGPON_RX_MBI_OVERRUN_MIN_EVENTS" "$XPON_HDR"
-          grep -Fq "AIROHA_XGPON_RX_MBI_OVERRUN_COOLDOWN_MS" "$XPON_HDR"
-          grep -Fq "airoha_xpon_xgpon_check_rx_mbi_overrun_locked" "$XPON_SRC"
-          ! grep -Fq "rx_mbi_threshold" "$XPON_SRC"
+          grep -Fq "static unsigned int rx_mbi_threshold = 3;" "$XPON_SRC"
+          grep -Fq "module_param(rx_mbi_threshold, uint, 0644);" "$XPON_SRC"
+          grep -Fq "atomic_cmpxchg(&xpon->mac_restart_pending, 0," "$XPON_SRC"
+          grep -Fq "mod_delayed_work(system_wq, &xpon->link_work, 0)" "$XPON_SRC"
+          ! grep -Fq "xgpon_rx_overrun_recovery" "$XPON_SRC"
 
           # PON01: EN7572 ready debounce and serialized EPON line reopen worker.
           EN7572_SRC="feeds/pon_drivers/airoha-pon-frontends/src/airoha-en7572.c"
@@ -316,7 +314,7 @@ jobs:
           grep -Fq "AIROHA_XPON_REOPEN_RELOAD_AT" "$XPON_HDR"
           grep -Fq "AIROHA_XPON_TX_DARK_MS" "$XPON_HDR"
           grep -Fq "PKG_RELEASE:=15" feeds/pon_drivers/airoha-pon-frontends/Makefile
-          grep -Fq "PKG_RELEASE:=75" feeds/pon_drivers/airoha-xpon/Makefile
+          grep -Fq "PKG_RELEASE:=76" feeds/pon_drivers/airoha-xpon/Makefile
 
           # LOID: make sure the protocol serializer and status API use the same identity.
           PON_CFG="feeds/pon_userspace/airoha-pon-daemons/src/src/config.rs"
