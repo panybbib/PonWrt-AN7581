@@ -83,6 +83,7 @@
 * **免配置校准与四核零撞核中断亲和**：`10-mt7916-an-eeprom`（`START=08`）自动提取并校验 `factory` 校准，`mt7916-cpu-affinity.sh` 与 `ponwrt-net-tuning.sh` 实行 `board_name` 机型白名单隔离（不误伤其余型号），将 `mt7915e`+2.4G NPU+PON / `airoha_eth` / 5G NPU / `mt76-tx` 隔离至 CPU0–CPU3，并对 `phy1-ap0` 精准启用 `rps_cpus=3`。
 
 ### 2. XG-PON / EPON 链路自愈、OLT 兼容与参数防丢
+* **PON 制式支持边界（AN7581）**：驱动支持 **XG-PON、XGS-PON、10G-EPON**（`epon-10g-1g`、`epon-10g-10g`）；普通 GPON 与 1G-EPON（`epon-1g`）目前不受支持。新增 `patches/13` 在模式设置入口对不支持模式返回 `-EOPNOTSUPP`，避免误选 `epon-1g` 导致 AN7581 GEPON PHY / 1G PCS 初始化异常或重启。该补丁只负责拒绝不支持模式，不代表新增了 GPON 或 1G-EPON 能力。
 * **XG-PON `O5` MBI Overrun 自愈（`patches/05`）**：针对上游 `openwrt-pon-drivers` Issue #17，在 `O5` 稳态下监控持续超过 5s 且累计 >= 10 次的 `RX MBI FIFO overrun` 自动执行 `restart_mac`（带 60s 冷却与 `xgpon_rx_overrun_recovery` 模块参数开关）。
 * **OLT 认证与多厂商兼容增强（`patches/01`, `02`, `07`, `08`）**：集成 EN7572 激光冷启动采样防抖保护；LuCI 支持切换 24 字节 LOID 补零方向并直显 16 进制 Wire Bytes 报文；`patches/07` 保留 OLT 下发的全部 CTC OAM VLAN 实例（上限 32 条，解决多业务 VLAN 丢弃）；`patches/08` 补充华为 GPON/XG-PON OLT 私有 ME（`0xfff9`/`0xffb1`/`65330`/`65346`）与 `ANI-G` 实例 `1` 响应；同步补齐 Nokia XG-040G-MD `lan1` 默认 LED 规则与保配置升级迁移脚本。
 * **认证参数自动守护**：内置 `/usr/sbin/backup-fiberhome-pon.sh` 与 `/usr/sbin/restore-fiberhome-pon.sh`，自动将 `/etc/config/pon`、Honk 及按需安装的 Tailscale 配置目录写入 `/etc/sysupgrade.conf` 白名单。
