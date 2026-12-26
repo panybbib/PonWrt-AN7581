@@ -7,7 +7,6 @@ fast_path_dir[1] = 0 on AN7581 (GET_HIR() == 0xe); setting IB2_FAST_PATH
 causes periodic burst drops and TCP stalls on AN7581 traffic.
 
 ---
-
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
 @@ -646,7 +646,7 @@
