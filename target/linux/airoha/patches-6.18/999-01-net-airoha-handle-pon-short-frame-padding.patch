@@ -1,0 +1,26 @@
+From: OpenAI <noreply@openai.com>
+Subject: [PATCH] net: airoha: route PON short-frame padding failures through TX cleanup
+
+Use the non-freeing padding helper while the QDMA queue lock is held.
+On failure, let the common error_unlock path release the lock, account the
+software drop through the existing 950 core-statistics fix, and free the
+skb exactly once. Keep the TX retry, DSA preparation, and drop-statistics
+changes in 939-01 and 950 respectively.
+
+---
+diff --git a/drivers/net/ethernet/airoha/airoha_eth.c b/drivers/net/ethernet/airoha/airoha_eth.c
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -3029,14 +3029,5 @@ static netdev_tx_t airoha_dev_xmit_common(
+-	if (pon_data && unlikely(skb->len < ETH_ZLEN)) {
+-		if (skb_put_padto(skb, ETH_ZLEN)) {
+-			atomic64_inc(&dev->pon_stats.tx_dropped);
+-			dev_core_stats_tx_dropped_inc(owner_netdev);
+-			spin_unlock_bh(&q->lock);
+-			rcu_read_unlock();
+-			return NETDEV_TX_OK;
+-		}
+-	}
++	if (pon_data && unlikely(skb->len < ETH_ZLEN) &&
++	    __skb_put_padto(skb, ETH_ZLEN, false))
++		goto error_unlock;
