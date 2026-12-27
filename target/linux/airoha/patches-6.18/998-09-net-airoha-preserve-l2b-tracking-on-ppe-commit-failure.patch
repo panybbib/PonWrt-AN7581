@@ -112,13 +112,13 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 -	return 0;
 +	/* Keep the record if the write fails: SRAM may have been partly updated. */
 +	return airoha_ppe_foe_commit_entry(ppe, &hwe, hash, rx_wlan);
-@@ -1229,4 +1257,5 @@
+@@ -1246,4 +1274,5 @@
  	struct airoha_flow_table_entry *f;
  	struct hlist_node *n;
  	unsigned long now = jiffies;
 +	int err;
  	bool dual;
-@@ -1243,6 +1272,11 @@
+@@ -1260,6 +1289,11 @@
  	if (dual) {
  		hlist_for_each_entry_safe(f, n, &e->l2_flows,
  					  l2_subflow_node)
@@ -131,7 +131,7 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +		}
  		if (!e->no_hw_since)
  			e->no_hw_since = now;
-@@ -1287,4 +1321,5 @@
+@@ -1304,4 +1338,5 @@
  	struct airoha_foe_entry *hwe;
  	bool commit_done = false;
  	struct hlist_node *n;
@@ -147,7 +147,7 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +					    hash, err);
  		commit_done = true;
 -		e->hash = hash;
-@@ -1334,4 +1372,8 @@
+@@ -1355,4 +1393,8 @@
  	e = rhashtable_lookup_fast(&ppe->l2_flows, &br,
  				   airoha_l2_flow_table_params);
 -	if (e && !airoha_ppe_foe_l2_claim(ppe, e, ingress))
