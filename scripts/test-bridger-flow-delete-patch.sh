@@ -6,8 +6,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PACKAGE_MK="$ROOT/package/network/services/bridger/Makefile"
 PATCH="$ROOT/package/network/services/bridger/patches/100-fix-flow-delete-retry-lifecycle.patch"
+IFINDEX_PATCH="$ROOT/package/network/services/bridger/patches/101-fix-flow-offload-ifindex-uninitialized.patch"
 
-for file in "$PACKAGE_MK" "$PATCH"; do
+for file in "$PACKAGE_MK" "$PATCH" "$IFINDEX_PATCH"; do
   if [[ ! -s "$file" ]]; then
     echo "::error::Required bridger source/patch file is missing: $file"
     exit 1
@@ -37,6 +38,8 @@ fi
 # Zero-fuzz application is required: this patch is coupled to the pinned source.
 git -C "$SRC" apply --check --whitespace=error "$PATCH"
 git -C "$SRC" apply --whitespace=error "$PATCH"
+git -C "$SRC" apply --check --whitespace=error "$IFINDEX_PATCH"
+git -C "$SRC" apply --whitespace=error "$IFINDEX_PATCH"
 git -C "$SRC" diff --check
 
 # Static lifecycle assertions: a flow must retain its FDB/list ownership until
@@ -83,10 +86,14 @@ require("last_kernel_error == -ENOENT" in nl,
         "idempotent TC DEL handling for -ENOENT is missing")
 require("avl_delete(&offload_flows, &flow->offload_node);" in nl,
         "offload ownership release after successful delete is missing")
+require("int ifindex = 0;" in nl,
+        "flow offload ifindex must be initialized on every control path")
+require("if (ifindex <= 0)" in nl and "return -ENODEV;" in nl,
+        "flow offload must reject an invalid interface index before publishing the flow")
 require("int bridger_nl_flow_offload_del(struct bridger_flow *flow);" in nl_h,
         "TC DEL error return prototype is missing")
 
-print("[OK] bridger patch applies cleanly to the pinned source revision")
+print("[OK] bridger lifecycle and ifindex patches apply cleanly to the pinned source revision")
 print("[OK] TC DEL acknowledgement precedes flow unlink/free")
 print("[OK] FDB/device deferred teardown and retry guards are present")
 PY
