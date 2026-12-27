@@ -21,7 +21,7 @@ hardware when no reliable ingress identity is available.
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -1215,16 +1215,84 @@
+@@ -1215,16 +1215,116 @@
  	struct net_device *ndev = skb->dev;
  #if IS_ENABLED(CONFIG_NET_DSA)
  	struct metadata_dst *md_dst = skb_metadata_dst(skb);
@@ -55,19 +55,34 @@ hardware when no reliable ingress identity is available.
 +				      u32 *ingress)
 +{
 +	struct net_device *base = NULL, *dev;
-+	int i, err = 0;
++	int i, j, err = 0;
 +
 +	*ingress = 0;
 +	if (!ifindex)
 +		return 0;
 +
++	/* GDM ports can expose multiple netdevices; use an actual registered
++	 * GDM netdevice as the namespace anchor instead of a removed port->dev.
++	 */
 +	for (i = 0; i < ARRAY_SIZE(eth->ports); i++) {
-+		if (eth->ports[i]) {
-+			base = eth->ports[i]->dev;
++		struct airoha_gdm_port *port = eth->ports[i];
++
++		if (!port)
++			continue;
++
++		for (j = 0; j < ARRAY_SIZE(port->devs); j++) {
++			struct airoha_gdm_dev *gdev = port->devs[j];
++
++			if (!gdev)
++				continue;
++
++			base = netdev_from_priv(gdev);
 +			break;
 +		}
++		if (base)
++			break;
 +	}
-+	if (!base)
+NaN
 +		return -ENODEV;
 +
 +	dev = dev_get_by_index(dev_net(base), ifindex);
@@ -78,8 +93,17 @@ hardware when no reliable ingress identity is available.
 +	if (netdev_uses_dsa(dev)) {
 +		/* A conduit identifies the switch, not its physical user port. */
 +		for (i = 0; i < ARRAY_SIZE(eth->ports); i++) {
-+			if (eth->ports[i] && eth->ports[i]->dev == dev)
-+				goto out;
++			struct airoha_gdm_port *port = eth->ports[i];
++
++			if (!port)
++				continue;
++
++			for (j = 0; j < ARRAY_SIZE(port->devs); j++) {
++				struct airoha_gdm_dev *gdev = port->devs[j];
++
++				if (gdev && netdev_from_priv(gdev) == dev)
++					goto out;
++			}
 +		}
 +		err = -EXDEV;
 +		goto out;
@@ -93,10 +117,19 @@ hardware when no reliable ingress identity is available.
 +			}
 +
 +			for (i = 0; i < ARRAY_SIZE(eth->ports); i++) {
-+				if (eth->ports[i] &&
-+				    eth->ports[i]->dev == dsa_port_to_conduit(dp)) {
-+					*ingress = dev->ifindex;
-+					goto out;
++				struct airoha_gdm_port *port = eth->ports[i];
++
++				if (!port)
++					continue;
++
++				for (j = 0; j < ARRAY_SIZE(port->devs); j++) {
++					struct airoha_gdm_dev *gdev = port->devs[j];
++
++					if (gdev &&
++					    netdev_from_priv(gdev) == dsa_port_to_conduit(dp)) {
++						*ingress = dev->ifindex;
++						goto out;
++					}
 +				}
 +			}
 +			err = -EXDEV;
