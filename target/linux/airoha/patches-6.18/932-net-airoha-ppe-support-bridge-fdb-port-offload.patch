@@ -65,7 +65,7 @@ Signed-off-by: Ziwei Wu <wuziwei518@gmail.com>
  static int airoha_ppe_foe_entry_prepare(struct airoha_eth *eth,
  					struct airoha_foe_entry *hwe,
  					struct net_device *netdev, int type,
-@@ -430,11 +467,19 @@
+@@ -430,11 +467,20 @@
  					struct airoha_gdm_dev **egress_dev)
  {
  	u32 qdata = FIELD_PREP(AIROHA_FOE_SHAPER_ID, 0x7f), ports_pad, val;
