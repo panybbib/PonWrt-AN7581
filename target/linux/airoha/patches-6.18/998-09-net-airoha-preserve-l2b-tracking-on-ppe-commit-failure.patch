@@ -144,7 +144,7 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +		{
 +			err = airoha_ppe_foe_remove_flow(ppe, f);
 +			if (err)
-+				pr_warn_ratelimited("airoha: failed to evict L2B hash %u: %d\\n",
++				pr_warn_ratelimited("airoha: failed to evict L2B hash %u: %d\n",
 +						    f->hash, err);
 +		}
  		if (!e->no_hw_since)
@@ -161,7 +161,7 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +		e->hash = hash;
 +		err = airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
 +		if (err)
-+			pr_warn_ratelimited("airoha: failed to commit PPE flow %u: %d\\n",
++			pr_warn_ratelimited("airoha: failed to commit PPE flow %u: %d\n",
 +					    hash, err);
  		commit_done = true;
 -		e->hash = hash;
@@ -173,6 +173,6 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +	if (e && !airoha_ppe_foe_l2_claim(ppe, e, ingress)) {
 +		err = airoha_ppe_foe_commit_subflow_entry(ppe, e, hash, rx_wlan);
 +		if (err)
-+			pr_warn_ratelimited("airoha: failed to commit L2B subflow %u: %d\\n",
++			pr_warn_ratelimited("airoha: failed to commit L2B subflow %u: %d\n",
 +					    hash, err);
 +	}
