@@ -155,7 +155,7 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
  	struct hlist_node *n;
 +	int err;
  	u32 index, state, ingress = airoha_ppe_foe_ingress(skb);
-@@ -1305,4 +1340,8 @@
+@@ -1305,3 +1340,7 @@
 -		airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
 +		/* Track the slot before programming; a failed write may be partial. */
 +		e->hash = hash;
@@ -165,7 +165,7 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +					    hash, err);
  		commit_done = true;
 -		e->hash = hash;
-@@ -1334,3 +1372,7 @@
+@@ -1334,4 +1372,8 @@
  	e = rhashtable_lookup_fast(&ppe->l2_flows, &br,
  				   airoha_l2_flow_table_params);
 -	if (e && !airoha_ppe_foe_l2_claim(ppe, e, ingress))
