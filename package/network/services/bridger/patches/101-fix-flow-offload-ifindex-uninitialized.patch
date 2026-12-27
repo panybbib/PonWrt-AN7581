@@ -14,8 +14,6 @@ publishing the flow in the offload AVL tree.
 diff --git a/nl.c b/nl.c
 --- a/nl.c
 +++ b/nl.c
---- a/nl.c
-+++ b/nl.c
 @@ -894,5 +894,5 @@ int bridger_nl_flow_offload_add(struct bridger_flow *flow)
  {
  	struct device *dev;
