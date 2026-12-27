@@ -520,9 +520,9 @@ jobs:
             fi
           done
 
-          # These packages are explicitly excluded by the UBI default profile.
-          # libudev-zero and libbpf may be selected as transitive dependencies (ip-full requires libbpf).
-          for package in kmod-veth kmod-sched-bpf bpftool-minimal pciutils coremark \
+          # Keep the UBI-excluded package set, except kmod-sched-bpf which is now a required
+          # bridger dependency for native wired L2B rule delivery. libbpf may also be selected transitively.
+          for package in kmod-veth bpftool-minimal pciutils coremark \
             kmod-nfnetlink-queue kmod-nft-queue kmod-ipt-nfqueue yq \
             ucode-mod-nl80211 ucode-mod-rtnl kmod-udptunnel4 kmod-udptunnel6 \
             kmod-wireguard \
