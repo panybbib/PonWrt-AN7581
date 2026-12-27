@@ -13,16 +13,17 @@ do not hold a spinlock across the register sequence.
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -23,9 +23,10 @@
+@@ -23,8 +23,10 @@
  #include "airoha_regs.h"
  #include "airoha_eth.h"
  
++static DEFINE_MUTEX(updmem_mutex);
++
  /* Serialize airoha_gdm_dev flags, QDMA pointer and PPE CPU port
   * configuration.
   */
  DEFINE_MUTEX(flow_offload_mutex);
  static DEFINE_SPINLOCK(ppe_lock);
-+static DEFINE_MUTEX(updmem_mutex);
 @@ -2180,6 +2181,7 @@ void airoha_ppe_init_upd_mem(struct airoha_gdm_dev *dev)
  	val_lo = (addr[2] << 24) | (addr[3] << 16) | (addr[4] << 8) | addr[5];
  	val_hi = (addr[0] << 8) | addr[1];
