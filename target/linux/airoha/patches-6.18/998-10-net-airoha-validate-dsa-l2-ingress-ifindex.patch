@@ -113,12 +113,8 @@ hardware when no reliable ingress identity is available.
  }
  
  #define AIROHA_L2_DUAL_WINDOW	msecs_to_jiffies(10000)
- 
- static bool airoha_ppe_foe_l2_claim(struct airoha_ppe *ppe,
- 				    struct airoha_flow_table_entry *e,
- 				    u32 ingress)
- {
- 	struct airoha_flow_table_entry *f;
+
+@@ -1237,6 +1305,10 @@
  	struct hlist_node *n;
  	unsigned long now = jiffies;
  	bool dual;
