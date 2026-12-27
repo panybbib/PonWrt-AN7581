@@ -603,6 +603,63 @@ jobs:
       - name: Compile odhcpd package (full and ipv6only variants)
         run: make package/network/services/odhcpd/compile -j1 V=s
 
+      - name: Snapshot patched Airoha PPE source for L2B patch diagnosis
+        id: airoha-ppe-snapshot
+        if: always()
+        run: |
+          set -uo pipefail
+          SNAPSHOT_DIR="$RUNNER_TEMP/airoha-ppe-snapshot"
+          mkdir -p "$SNAPSHOT_DIR"
+          printf 'commit=%s\n' "$(git rev-parse HEAD)" > "$SNAPSHOT_DIR/build-info.txt"
+          printf 'kernel_version=%s\n' "6.18.67" >> "$SNAPSHOT_DIR/build-info.txt"
+          cp target/linux/airoha/patches-6.18/998-*.patch "$SNAPSHOT_DIR/" 2>/dev/null || true
+
+          # Force the same kernel prepare/patch stage used by the firmware build.
+          # Keep the partially patched source tree even when one hunk fails.
+          set +e
+          make target/linux/prepare V=s 2>&1 | tee "$SNAPSHOT_DIR/target-linux-prepare.log"
+          prepare_status=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$prepare_status" > "$SNAPSHOT_DIR/prepare-exit-status.txt"
+
+          find build_dir -type f -path '*/drivers/net/ethernet/airoha/airoha_ppe.c' -print 2>/dev/null > "$SNAPSHOT_DIR/source-paths.txt" || true
+          index=0
+          while IFS= read -r source; do
+            [ -f "$source" ] || continue
+            index=$((index + 1))
+            destination="$SNAPSHOT_DIR/source-$index"
+            mkdir -p "$destination"
+            cp "$source" "$destination/airoha_ppe.c"
+            printf '%s\n' "$source" > "$destination/original-path.txt"
+            source_root="${source%/drivers/net/ethernet/airoha/airoha_ppe.c}"
+            if [ -d "$source_root/.pc" ]; then
+              cp -a "$source_root/.pc" "$destination/quilt-state"
+            fi
+          done < "$SNAPSHOT_DIR/source-paths.txt"
+
+          if [ "$index" -eq 0 ]; then
+            echo "No patched airoha_ppe.c found under build_dir" | tee "$SNAPSHOT_DIR/source-not-found.txt"
+          fi
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/airoha-ppe-snapshot.tar.gz" airoha-ppe-snapshot
+
+      - name: Upload patched Airoha PPE diagnostic snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: airoha-ppe-patched-source-${{ github.run_number }}
+          path: ${{ runner.temp }}/airoha-ppe-snapshot.tar.gz
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Stop after failed Airoha kernel patch preparation
+        if: steps.airoha-ppe-snapshot.outcome == 'success'
+        run: |
+          status="$(cat "$RUNNER_TEMP/airoha-ppe-snapshot/prepare-exit-status.txt")"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Airoha kernel patch preparation failed; inspect the uploaded patched-source snapshot."
+            exit "$status"
+          fi
+
       - name: Compile firmware
         run: |
           set -euo pipefail
