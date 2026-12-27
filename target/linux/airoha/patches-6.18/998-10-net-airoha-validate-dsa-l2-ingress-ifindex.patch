@@ -21,20 +21,22 @@ hardware when no reliable ingress identity is available.
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -1224,18 +1224,86 @@ commit:
+@@ -1212,22 +1212,90 @@
+ 
  static u32 airoha_ppe_foe_ingress(struct sk_buff *skb)
  {
  	struct net_device *ndev = skb->dev;
  #if IS_ENABLED(CONFIG_NET_DSA)
  	struct metadata_dst *md_dst = skb_metadata_dst(skb);
 -	struct dsa_port *udp;
-+	struct dsa_port *dp;
- 
+-
 -	if (ndev && md_dst && md_dst->type == METADATA_HW_PORT_MUX && ndev->dsa_ptr) {
 -		udp = dsa_to_port(ndev->dsa_ptr->ds,
 -				  md_dst->u.port_info.port_id);
 -		if (udp && dsa_port_is_user(udp) && udp->user)
 -			return udp->user->ifindex;
++	struct dsa_port *dp;
++
 +	if (ndev && netdev_uses_dsa(ndev)) {
 +		if (!md_dst || md_dst->type != METADATA_HW_PORT_MUX ||
 +		    !ndev->dsa_ptr || !dsa_port_is_cpu(ndev->dsa_ptr))
@@ -50,8 +52,8 @@ hardware when no reliable ingress identity is available.
  	}
  #endif
  	return ndev ? ndev->ifindex : 0;
- }
- 
++}
++
 +static int airoha_ppe_foe_flow_ingress(struct airoha_eth *eth, int ifindex,
 +				      u32 *ingress)
 +{
@@ -111,22 +113,36 @@ hardware when no reliable ingress identity is available.
 +out:
 +	dev_put(dev);
 +	return err;
-+}
-+
+ }
+ 
  #define AIROHA_L2_DUAL_WINDOW	msecs_to_jiffies(10000)
-@@ -1257,7 +1257,11 @@ static bool airoha_ppe_foe_l2_claim(struct airoha_ppe *ppe,
+ 
+ static bool airoha_ppe_foe_l2_claim(struct airoha_ppe *ppe,
+ 				    struct airoha_flow_table_entry *e,
+@@ -1235,12 +1303,16 @@
+ {
+ 	struct airoha_flow_table_entry *f;
+ 	struct hlist_node *n;
  	unsigned long now = jiffies;
  	int err;
  	bool dual;
- 
++
 +	/* Unknown DSA ingress identity must never authorize native L2B. */
 +	if (!ingress)
 +		return true;
-+
+ 
  	if (e->no_hw_since &&
  	    time_after(now, e->no_hw_since + AIROHA_L2_DUAL_WINDOW))
  		e->no_hw_since = 0;
-@@ -1495,6 +1496,7 @@ static int airoha_ppe_flow_offload_replace(struct airoha_eth *eth,
+ 
+ 	dual = e->no_hw_since ||
+ 	       (ingress && e->ingress_dev_idx &&
+ 		ingress != e->ingress_dev_idx &&
+ 		time_before(now, e->ingress_stamp + AIROHA_L2_DUAL_WINDOW));
+@@ -1507,12 +1579,13 @@
+ 	struct flow_rule *rule = flow_cls_offload_flow_rule(f);
+ 	struct airoha_flow_table_entry *e;
+ 	struct airoha_gdm_dev *egress_dev;
  	struct airoha_flow_data data = {};
  	struct net_device *odev = NULL;
  	struct flow_action_entry *act;
@@ -134,7 +150,13 @@ hardware when no reliable ingress identity is available.
  	struct flow_match_meta meta;
  	u8 dsfield = 0, l4proto = 0;
  	struct airoha_foe_entry hwe;
-@@ -1510,5 +1585,12 @@ static int airoha_ppe_flow_offload_replace(struct airoha_eth *eth,
+ 	int err, i, offload_type;
+ 	u16 addr_type = 0;
+ 
+@@ -1573,12 +1646,19 @@
+ 		offload_type = PPE_PKT_TYPE_IPV6_ROUTE_5T;
+ 		break;
+ 	default:
  		return -EOPNOTSUPP;
  	}
  
@@ -147,7 +169,14 @@ hardware when no reliable ingress identity is available.
 +
  	flow_action_for_each(i, act, &rule->action) {
  		switch (act->id) {
-@@ -1690,6 +1771,6 @@ static int airoha_ppe_flow_offload_replace(struct airoha_eth *eth,
+ 		case FLOW_ACTION_MANGLE:
+ 			if (offload_type == PPE_PKT_TYPE_BRIDGE)
+ 				return -EOPNOTSUPP;
+ 
+@@ -1702,13 +1782,13 @@
+ 	if (!e)
+ 		return -ENOMEM;
+ 
  	INIT_LIST_HEAD(&e->gc_node);
  	e->cookie = f->cookie;
  	e->egress_dev = egress_dev;
@@ -155,3 +184,7 @@ hardware when no reliable ingress identity is available.
 +	e->ingress_dev_idx = ingress_dev_idx;
  	e->ingress_stamp = jiffies;
  	memcpy(&e->data, &hwe, sizeof(e->data));
+ 
+ 	err = airoha_ppe_foe_flow_commit_entry(eth->ppe, e);
+ 	if (err)
+ 		goto free_entry;

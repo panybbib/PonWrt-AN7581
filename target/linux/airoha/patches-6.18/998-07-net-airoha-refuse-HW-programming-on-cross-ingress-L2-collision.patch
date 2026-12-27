@@ -29,12 +29,21 @@ Adapted for Linux 6.18 PonWrt patch stack.
  	unsigned long cookie;
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -15,2 +15,3 @@
+@@ -11,10 +11,11 @@
+ #include <linux/platform_device.h>
+ #include <linux/rhashtable.h>
+ #include <linux/tcp.h>
+ #include <net/ip.h>
  #include <net/ipv6.h>
 +#include <net/dst_metadata.h>
  #include <net/pkt_cls.h>
-
-@@ -1224,6 +1225,59 @@ commit:
+ #include <net/route.h>
+ 
+ #include "airoha_regs.h"
+ #include "airoha_eth.h"
+@@ -1184,10 +1185,63 @@
+ 	airoha_ppe_foe_commit_entry(ppe, &hwe, hash, rx_wlan);
+ 
  	return 0;
  }
  
@@ -91,10 +100,14 @@ Adapted for Linux 6.18 PonWrt patch stack.
 +	return false;
 +}
 +
+ static bool airoha_ppe_fin_data_skb(struct sk_buff *skb,
+ 				    const struct airoha_foe_entry *hwe);
+ 
  static void airoha_ppe_foe_insert_entry(struct airoha_ppe *ppe,
  					struct sk_buff *skb,
- 					u32 hash, bool rx_wlan)
-@@ -1233,7 +1287,7 @@ static void airoha_ppe_foe_insert_entry(
+@@ -1197,11 +1251,11 @@
+ 	struct airoha_flow_table_entry *e;
+ 	struct airoha_foe_bridge br = {};
  	struct airoha_foe_entry *hwe;
  	bool commit_done = false;
  	struct hlist_node *n;
@@ -103,7 +116,11 @@ Adapted for Linux 6.18 PonWrt patch stack.
  
  	spin_lock_bh(&ppe_lock);
  
-@@ -1280,7 +1334,7 @@ l2_lookup:
+ 	hwe = airoha_ppe_foe_get_entry_locked(ppe, hash);
+ 	if (!hwe)
+@@ -1256,23 +1310,35 @@
+ 
+ l2_lookup:
  	airoha_ppe_foe_set_bridge_addrs(&br, eth_hdr(skb));
  	e = rhashtable_lookup_fast(&ppe->l2_flows, &br,
  				   airoha_l2_flow_table_params);
@@ -112,7 +129,10 @@ Adapted for Linux 6.18 PonWrt patch stack.
  		airoha_ppe_foe_commit_subflow_entry(ppe, e, hash, rx_wlan);
  unlock:
  	spin_unlock_bh(&ppe_lock);
-@@ -1291,8 +1345,20 @@ airoha_ppe_foe_l2_flow_commit_entry(stru
+ }
+ 
+ static int
+ airoha_ppe_foe_l2_flow_commit_entry(struct airoha_ppe *ppe,
  				    struct airoha_flow_table_entry *e)
  {
  	struct airoha_flow_table_entry *prev;
@@ -133,7 +153,11 @@ Adapted for Linux 6.18 PonWrt patch stack.
  	prev = rhashtable_lookup_get_insert_fast(&ppe->l2_flows, &e->l2_node,
  						 airoha_l2_flow_table_params);
  	if (!prev)
-@@ -1429,6 +1495,7 @@ static int airoha_ppe_flow_offload_repla
+ 		return 0;
+ 
+@@ -1405,10 +1471,11 @@
+ 	struct airoha_flow_table_entry *e;
+ 	struct airoha_gdm_dev *egress_dev;
  	struct airoha_flow_data data = {};
  	struct net_device *odev = NULL;
  	struct flow_action_entry *act;
@@ -141,16 +165,25 @@ Adapted for Linux 6.18 PonWrt patch stack.
  	u8 dsfield = 0, l4proto = 0;
  	struct airoha_foe_entry hwe;
  	int err, i, offload_type;
-@@ -1441,6 +1508,8 @@ static int airoha_ppe_flow_offload_repla
+ 	u16 addr_type = 0;
+ 
+@@ -1416,10 +1483,12 @@
+ 			      airoha_flow_table_params))
+ 		return -EEXIST;
+ 
  	if (!flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_META))
  		return -EOPNOTSUPP;
- 
-+	flow_rule_match_meta(rule, &meta);
 +
++	flow_rule_match_meta(rule, &meta);
+ 
  	if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_CONTROL)) {
  		struct flow_match_control match;
  
-@@ -1621,6 +1690,8 @@ static int airoha_ppe_flow_offload_repla
+ 		flow_rule_match_control(rule, &match);
+ 
+@@ -1597,10 +1666,12 @@
+ 		return -ENOMEM;
+ 
  	INIT_LIST_HEAD(&e->gc_node);
  	e->cookie = f->cookie;
  	e->egress_dev = egress_dev;
@@ -159,3 +192,5 @@ Adapted for Linux 6.18 PonWrt patch stack.
  	memcpy(&e->data, &hwe, sizeof(e->data));
  
  	err = airoha_ppe_foe_flow_commit_entry(eth->ppe, e);
+ 	if (err)
+ 		goto free_entry;
