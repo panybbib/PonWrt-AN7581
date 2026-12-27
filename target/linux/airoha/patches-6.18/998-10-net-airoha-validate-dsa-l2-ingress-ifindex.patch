@@ -21,10 +21,7 @@ hardware when no reliable ingress identity is available.
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -1212,22 +1212,90 @@
- 
- static u32 airoha_ppe_foe_ingress(struct sk_buff *skb)
- {
+@@ -1215,16 +1215,84 @@
  	struct net_device *ndev = skb->dev;
  #if IS_ENABLED(CONFIG_NET_DSA)
  	struct metadata_dst *md_dst = skb_metadata_dst(skb);
@@ -119,7 +116,8 @@ hardware when no reliable ingress identity is available.
  
  static bool airoha_ppe_foe_l2_claim(struct airoha_ppe *ppe,
  				    struct airoha_flow_table_entry *e,
-@@ -1236,9 +1236,12 @@
+ 				    u32 ingress)
+ {
  	struct airoha_flow_table_entry *f;
  	struct hlist_node *n;
  	unsigned long now = jiffies;
@@ -137,10 +135,7 @@ hardware when no reliable ingress identity is available.
  	       (ingress && e->ingress_dev_idx &&
  		ingress != e->ingress_dev_idx &&
  		time_before(now, e->ingress_stamp + AIROHA_L2_DUAL_WINDOW));
-@@ -1507,12 +1579,13 @@
- 	struct flow_rule *rule = flow_cls_offload_flow_rule(f);
- 	struct airoha_flow_table_entry *e;
- 	struct airoha_gdm_dev *egress_dev;
+@@ -1510,6 +1582,7 @@
  	struct airoha_flow_data data = {};
  	struct net_device *odev = NULL;
  	struct flow_action_entry *act;
@@ -151,10 +146,7 @@ hardware when no reliable ingress identity is available.
  	int err, i, offload_type;
  	u16 addr_type = 0;
  
-@@ -1573,12 +1646,19 @@
- 		offload_type = PPE_PKT_TYPE_IPV6_ROUTE_5T;
- 		break;
- 	default:
+@@ -1576,6 +1649,13 @@
  		return -EOPNOTSUPP;
  	}
  
@@ -168,21 +160,12 @@ hardware when no reliable ingress identity is available.
  	flow_action_for_each(i, act, &rule->action) {
  		switch (act->id) {
  		case FLOW_ACTION_MANGLE:
- 			if (offload_type == PPE_PKT_TYPE_BRIDGE)
- 				return -EOPNOTSUPP;
- 
-@@ -1702,13 +1782,13 @@
- 	if (!e)
- 		return -ENOMEM;
- 
+@@ -1705,6 +1785,8 @@
  	INIT_LIST_HEAD(&e->gc_node);
  	e->cookie = f->cookie;
  	e->egress_dev = egress_dev;
--	e->ingress_dev_idx = meta.key->ingress_ifindex;
 +	e->ingress_dev_idx = ingress_dev_idx;
- 	e->ingress_stamp = jiffies;
++	e->ingress_stamp = jiffies;
  	memcpy(&e->data, &hwe, sizeof(e->data));
  
  	err = airoha_ppe_foe_flow_commit_entry(eth->ppe, e);
- 	if (err)
- 		goto free_entry;
