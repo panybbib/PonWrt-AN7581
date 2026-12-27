@@ -16,7 +16,7 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -719,39 +719,57 @@
+@@ -719,45 +719,62 @@
 -static void airoha_ppe_foe_remove_flow(struct airoha_ppe *ppe,
 -				       struct airoha_flow_table_entry *e)
 +static int airoha_ppe_foe_remove_flow(struct airoha_ppe *ppe,
@@ -93,7 +93,10 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +
 +	return err;
  }
-@@ -797,7 +815,8 @@
+@@ -797,9 +815,9 @@
+ 	if (!f)
+ 		return -ENOMEM;
+ 
 -	hlist_add_head(&f->l2_subflow_node, &e->l2_flows);
  	f->type = FLOW_TYPE_L2_SUBFLOW;
  	f->hash = hash;
@@ -101,7 +104,7 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
  
  	memcpy(&hwe, hwe_p, sizeof(*hwe_p));
  	hwe.ib1 = (hwe.ib1 & mask) | (e->data.ib1 & ~mask);
-@@ -829,9 +848,9 @@
+@@ -829,5 +848,5 @@
  
  	hwe.bridge.data = e->data.bridge.data;
 -	airoha_ppe_foe_commit_entry(ppe, &hwe, hash, rx_wlan);
@@ -109,41 +112,7 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 -	return 0;
 +	/* Keep the record if the write fails: SRAM may have been partly updated. */
 +	return airoha_ppe_foe_commit_entry(ppe, &hwe, hash, rx_wlan);
- }
-@@ -833,7 +852,7 @@
- 	bool commit_done = false;
- 	struct hlist_node *n;
-+	int err;
- 	u32 index, state;
-@@ -851,7 +870,7 @@
- 			state = FIELD_GET(AIROHA_FOE_IB1_BIND_STATE, hwe->ib1);
- 			if (state != AIROHA_FOE_STATE_BIND) {
--				e->hash = 0xffff;
- 				airoha_ppe_foe_remove_flow(ppe, e);
- 			}
-@@ -860,9 +879,12 @@
--		airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
-+		/* Track the slot before programming; a failed write may be partial. */
-+		e->hash = hash;
-+		err = airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
-+		if (err)
-+			pr_warn_ratelimited("airoha: failed to commit PPE flow %u: %d\n",
-+					    hash, err);
- 		commit_done = true;
--		e->hash = hash;
- 	}
-@@ -879,7 +901,11 @@
- 	e = rhashtable_lookup_fast(&ppe->l2_flows, &br,
- 				   airoha_l2_flow_table_params);
--	if (e)
--		airoha_ppe_foe_commit_subflow_entry(ppe, e, hash, rx_wlan);
-+	if (e) {
-+		err = airoha_ppe_foe_commit_subflow_entry(ppe, e, hash, rx_wlan);
-+		if (err)
-+			pr_warn_ratelimited("airoha: failed to commit L2B subflow %u: %d\n",
-+					    hash, err);
-+	}
-@@ -1188,7 +1214,11 @@
+@@ -1188,4 +1209,6 @@
  remove_foe_entry:
 -	airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
 +	err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
@@ -151,25 +120,23 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +		return err;
  free_entry:
  	kfree(e);
-@@ -1209,7 +1239,9 @@
+@@ -1209,3 +1232,8 @@
 -	airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
 +	{
 +		int err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
++
 +		if (err)
 +			return err;
 +	}
  	rhashtable_remove_fast(&eth->flow_table, &e->node,
  			       airoha_flow_table_params);
- 	kfree(e);
---- a/drivers/net/ethernet/airoha/airoha_ppe.c
-+++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -1270,12 +1270,18 @@
+@@ -1229,4 +1257,5 @@
  	struct airoha_flow_table_entry *f;
  	struct hlist_node *n;
  	unsigned long now = jiffies;
 +	int err;
  	bool dual;
-@@ -1284,8 +1290,13 @@
+@@ -1243,6 +1272,11 @@
  	if (dual) {
  		hlist_for_each_entry_safe(f, n, &e->l2_flows,
  					  l2_subflow_node)
@@ -177,8 +144,35 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +		{
 +			err = airoha_ppe_foe_remove_flow(ppe, f);
 +			if (err)
-+				pr_warn_ratelimited("airoha: failed to evict L2B hash %u: %d\n",
++				pr_warn_ratelimited("airoha: failed to evict L2B hash %u: %d\\n",
 +						    f->hash, err);
 +		}
  		if (!e->no_hw_since)
  			e->no_hw_since = now;
+@@ -1287,4 +1321,5 @@
+ 	struct airoha_foe_entry *hwe;
+ 	bool commit_done = false;
+ 	struct hlist_node *n;
++	int err;
+ 	u32 index, state, ingress = airoha_ppe_foe_ingress(skb);
+@@ -1305,4 +1340,8 @@
+-		airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
++		/* Track the slot before programming; a failed write may be partial. */
++		e->hash = hash;
++		err = airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
++		if (err)
++			pr_warn_ratelimited("airoha: failed to commit PPE flow %u: %d\\n",
++					    hash, err);
+ 		commit_done = true;
+-		e->hash = hash;
+@@ -1334,4 +1372,8 @@
+ 	e = rhashtable_lookup_fast(&ppe->l2_flows, &br,
+ 				   airoha_l2_flow_table_params);
+-	if (e && !airoha_ppe_foe_l2_claim(ppe, e, ingress))
+-		airoha_ppe_foe_commit_subflow_entry(ppe, e, hash, rx_wlan);
++	if (e && !airoha_ppe_foe_l2_claim(ppe, e, ingress)) {
++		err = airoha_ppe_foe_commit_subflow_entry(ppe, e, hash, rx_wlan);
++		if (err)
++			pr_warn_ratelimited("airoha: failed to commit L2B subflow %u: %d\\n",
++					    hash, err);
++	}
