@@ -112,24 +112,6 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 -	return 0;
 +	/* Keep the record if the write fails: SRAM may have been partly updated. */
 +	return airoha_ppe_foe_commit_entry(ppe, &hwe, hash, rx_wlan);
-@@ -1188,4 +1209,6 @@
- remove_foe_entry:
--	airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
-+	err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
-+	if (err)
-+		return err;
- free_entry:
- 	kfree(e);
-@@ -1209,3 +1232,8 @@
--	airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
-+	{
-+		int err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
-+
-+		if (err)
-+			return err;
-+	}
- 	rhashtable_remove_fast(&eth->flow_table, &e->node,
- 			       airoha_flow_table_params);
 @@ -1229,4 +1257,5 @@
  	struct airoha_flow_table_entry *f;
  	struct hlist_node *n;
@@ -176,3 +158,21 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +			pr_warn_ratelimited("airoha: failed to commit L2B subflow %u: %d\n",
 +					    hash, err);
 +	}
+@@ -1685,4 +1717,6 @@
+ remove_foe_entry:
+-	airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
++	err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
++	if (err)
++		return err;
+ free_entry:
+ 	kfree(e);
+@@ -1705,3 +1739,8 @@
+-	airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
++	{
++		int err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
++
++		if (err)
++			return err;
++	}
+ 	rhashtable_remove_fast(&eth->flow_table, &e->node,
+ 			       airoha_flow_table_params);
