@@ -12,7 +12,8 @@ publishing the flow in the offload AVL tree.
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/nl.c b/nl.c
-index 0000000..0000000 100644
+--- a/nl.c
++++ b/nl.c
 --- a/nl.c
 +++ b/nl.c
 @@ -894,5 +894,5 @@ int bridger_nl_flow_offload_add(struct bridger_flow *flow)
