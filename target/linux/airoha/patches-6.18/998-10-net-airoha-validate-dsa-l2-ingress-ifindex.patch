@@ -119,12 +119,10 @@ hardware when no reliable ingress identity is available.
  
  static bool airoha_ppe_foe_l2_claim(struct airoha_ppe *ppe,
  				    struct airoha_flow_table_entry *e,
-@@ -1235,12 +1303,16 @@
- {
+@@ -1236,9 +1236,12 @@
  	struct airoha_flow_table_entry *f;
  	struct hlist_node *n;
  	unsigned long now = jiffies;
- 	int err;
  	bool dual;
 +
 +	/* Unknown DSA ingress identity must never authorize native L2B. */
