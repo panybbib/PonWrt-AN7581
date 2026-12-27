@@ -21,7 +21,7 @@ hardware when no reliable ingress identity is available.
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -1185,18 +1185,86 @@ commit:
+@@ -1205,18 +1205,86 @@ commit:
  static u32 airoha_ppe_foe_ingress(struct sk_buff *skb)
  {
  	struct net_device *ndev = skb->dev;
