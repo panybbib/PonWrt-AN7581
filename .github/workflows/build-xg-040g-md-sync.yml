@@ -455,6 +455,13 @@ jobs:
           grep -Fq '+kmod-sched-core +kmod-sched-flower +kmod-sched-bpf +kmod-sched-act-vlan' package/network/services/bridger/Makefile || {
             echo '::error::bridger no longer declares the required TC flower/BPF kernel dependencies'; exit 1;
           }
+          L2B_NATIVE_PATCH=target/linux/airoha/patches-6.18/930-net-airoha-fix-native-l2b-entry-layout.patch
+          L2B_BRIDGE_PATCH=target/linux/airoha/patches-6.18/932-net-airoha-ppe-support-bridge-fdb-port-offload.patch
+          test -s "$L2B_NATIVE_PATCH" && test -s "$L2B_BRIDGE_PATCH"
+          grep -Fq 'struct airoha_foe_l2b' "$L2B_NATIVE_PATCH"
+          grep -Fq 'netif_is_bridge_master(netdev) && !slave_dev' "$L2B_BRIDGE_PATCH" || {
+            echo '::error::P1 fail-closed Bridge resolution guard is missing'; exit 1;
+          }
           if grep -qx 'CONFIG_BRIDGER_CLIENT_BRIDGE=y' .config; then
             echo '::error::Wi-Fi client-bridge/MAT support must remain disabled on XG-040G-MD'
             exit 1
