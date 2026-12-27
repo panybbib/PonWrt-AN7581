@@ -21,7 +21,7 @@ hardware when no reliable ingress identity is available.
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -1215,16 +1215,116 @@
+@@ -1215,16 +1215,117 @@
  	struct net_device *ndev = skb->dev;
  #if IS_ENABLED(CONFIG_NET_DSA)
  	struct metadata_dst *md_dst = skb_metadata_dst(skb);
@@ -82,7 +82,7 @@ hardware when no reliable ingress identity is available.
 +		if (base)
 +			break;
 +	}
-NaN
++	if (!base)
 +		return -ENODEV;
 +
 +	dev = dev_get_by_index(dev_net(base), ifindex);
