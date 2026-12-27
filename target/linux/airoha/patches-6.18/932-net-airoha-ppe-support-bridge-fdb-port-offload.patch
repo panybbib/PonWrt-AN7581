@@ -65,7 +65,7 @@ Signed-off-by: Ziwei Wu <wuziwei518@gmail.com>
  static int airoha_ppe_foe_entry_prepare(struct airoha_eth *eth,
  					struct airoha_foe_entry *hwe,
  					struct net_device *netdev, int type,
-@@ -430,11 +467,17 @@
+@@ -430,11 +467,19 @@
  					struct airoha_gdm_dev **egress_dev)
  {
  	u32 qdata = FIELD_PREP(AIROHA_FOE_SHAPER_ID, 0x7f), ports_pad, val;
@@ -78,6 +78,9 @@ Signed-off-by: Ziwei Wu <wuziwei518@gmail.com>
  	u8 smac_id = 0xf;
  
 +	slave_dev = airoha_ppe_resolve_bridge_port(netdev, data);
++	/* Never pass an unresolved bridge master to GDM private-data handling. */
++	if (netif_is_bridge_master(netdev) && !slave_dev)
++		return -EOPNOTSUPP;
 +	if (slave_dev)
 +		netdev = slave_dev;
 +	dsa_port = airoha_get_dsa_port(&netdev);
