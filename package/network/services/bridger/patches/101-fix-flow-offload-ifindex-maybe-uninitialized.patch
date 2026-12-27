@@ -1,0 +1,11 @@
+diff --git a/nl.c b/nl.c
+--- a/nl.c
++++ b/nl.c
+@@ -897,7 +897,7 @@ int bridger_nl_flow_offload_add(struct bridger_flow *flow)
+ 	struct device *dev;
+ 	unsigned int i;
+-	int ifindex;
++	int ifindex = 0;
+ 	int ret = -1;
+ 
+ 	if (!has_flow_offload)
