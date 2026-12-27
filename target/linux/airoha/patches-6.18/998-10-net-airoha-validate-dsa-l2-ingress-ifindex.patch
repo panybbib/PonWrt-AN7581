@@ -114,7 +114,7 @@ hardware when no reliable ingress identity is available.
  
  #define AIROHA_L2_DUAL_WINDOW	msecs_to_jiffies(10000)
 
-@@ -1237,6 +1305,10 @@
+@@ -1237,7 +1305,11 @@
  	struct hlist_node *n;
  	unsigned long now = jiffies;
  	bool dual;
