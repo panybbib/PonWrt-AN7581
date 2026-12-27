@@ -234,9 +234,19 @@ jobs:
           grep -Fq 'netif_is_bridge_master(netdev) && !slave_dev' "$L2B_BRIDGE_PATCH" || {
             echo '::error::P1 fail-closed Bridge resolution guard is missing'; exit 1;
           }
-          if grep -Eq 'BRIDGER_CLIENT_BRIDGE|bridger-mat-bpf' package/network/services/bridger/Makefile; then
-            echo '::error::Unexpected Wi-Fi client-bridge/MAT code in UBI bridger package'; exit 1;
+          if grep -qx 'CONFIG_BRIDGER_CLIENT_BRIDGE=y' .config; then
+            echo '::error::Wi-Fi client-bridge/MAT support must remain disabled on XG-040G-MD'
+            exit 1
           fi
+          grep -qx '# CONFIG_BRIDGER_CLIENT_BRIDGE is not set' .config || {
+            echo '::error::Wi-Fi client-bridge/MAT Kconfig option is not explicitly disabled'; exit 1;
+          }
+          # Keep UPDMEM DATA/CTRL command pairs serialized across both PPEs.
+          UPDMEM_PATCH=target/linux/airoha/patches-6.18/997-z-net-airoha-serialize-updmem-writes.patch
+          test -s "$UPDMEM_PATCH"
+          grep -q 'updmem_mutex' "$UPDMEM_PATCH"
+          grep -q 'mutex_lock(&updmem_mutex)' "$UPDMEM_PATCH"
+          grep -q 'mutex_unlock(&updmem_mutex)' "$UPDMEM_PATCH"
           # Fail immediately if defconfig drops the explicit non-SNAPSHOT release tag.
           for expected in 'CONFIG_IMAGEOPT=y' 'CONFIG_VERSIONOPT=y' 'CONFIG_VERSION_NUMBER="2026.12"'; do
             grep -qxF "$expected" .config || {
