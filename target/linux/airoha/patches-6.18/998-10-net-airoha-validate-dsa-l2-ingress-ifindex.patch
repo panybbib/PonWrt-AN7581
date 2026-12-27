@@ -147,7 +147,7 @@ hardware when no reliable ingress identity is available.
  
  #define AIROHA_L2_DUAL_WINDOW	msecs_to_jiffies(10000)
 
-@@ -1237,7 +1305,11 @@
+@@ -1237,7 +1338,11 @@
  	struct hlist_node *n;
  	unsigned long now = jiffies;
  	bool dual;
@@ -159,7 +159,7 @@ hardware when no reliable ingress identity is available.
  	if (e->no_hw_since &&
  	    time_after(now, e->no_hw_since + AIROHA_L2_DUAL_WINDOW))
  		e->no_hw_since = 0;
-@@ -1510,6 +1582,7 @@
+@@ -1510,6 +1615,7 @@
  	struct airoha_flow_data data = {};
  	struct net_device *odev = NULL;
  	struct flow_action_entry *act;
@@ -167,7 +167,7 @@ hardware when no reliable ingress identity is available.
  	struct flow_match_meta meta;
  	u8 dsfield = 0, l4proto = 0;
  	struct airoha_foe_entry hwe;
-@@ -1576,6 +1649,13 @@
+@@ -1576,6 +1682,13 @@
  		return -EOPNOTSUPP;
  	}
  
@@ -181,7 +181,7 @@ hardware when no reliable ingress identity is available.
  	flow_action_for_each(i, act, &rule->action) {
  		switch (act->id) {
  		case FLOW_ACTION_MANGLE:
-@@ -1705,6 +1785,8 @@
+@@ -1705,6 +1818,8 @@
  	INIT_LIST_HEAD(&e->gc_node);
  	e->cookie = f->cookie;
  	e->egress_dev = egress_dev;
