@@ -580,6 +580,9 @@ jobs:
       - name: Download package sources
         run: make download -j"$(nproc)"
 
+      - name: Validate bridger flow-delete retry patch (pinned source, fuzz=0)
+        run: bash ./scripts/test-bridger-flow-delete-patch.sh
+
       - name: Clear ccache for full recompile
         if: github.event.inputs['编译缓存模式'] == '重新编译'
         run: |
