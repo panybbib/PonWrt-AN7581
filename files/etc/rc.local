@@ -1,3 +1,9 @@
 # 统一委托给单一幂等调优脚本（避免与 sysctl.d / hotplug 配置重复执行）
+# Start the wired bridge flow accelerator after the base network services are available.
+if [ -x /etc/init.d/bridger ]; then
+    /etc/init.d/bridger enable 2>/dev/null || true
+    /etc/init.d/bridger start 2>/dev/null || true
+fi
+
 [ -x /usr/libexec/ponwrt-net-tuning.sh ] && /usr/libexec/ponwrt-net-tuning.sh
 exit 0

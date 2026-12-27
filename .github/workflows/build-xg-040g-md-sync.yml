@@ -79,6 +79,8 @@ jobs:
           print(f"[OK] bash syntax and {len(blocks)} embedded Python blocks are valid")
           PY
           sh -n files/usr/bin/sb
+          sh -n files/etc/rc.local
+          grep -Fq '/etc/init.d/bridger start' files/etc/rc.local
           sh -n files/usr/libexec/ponwrt-net-tuning.sh
           for obsolete in \
             package/honk package/luci-app-honk package/luci-lib-daeuniverse \
@@ -441,6 +443,25 @@ jobs:
             printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           fi
           make defconfig
+          # Native Airoha L2B: bridge rule producer and TC flower/BPF dependencies must survive defconfig.
+          for package in bridger kmod-sched-core kmod-sched-flower kmod-sched-bpf kmod-sched-act-vlan libbpf libudebug; do
+            if grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
+              echo "[OK] L2B dependency: ${package}"
+            else
+              echo "::error::Native L2B package dependency missing after defconfig: ${package}"
+              exit 1
+            fi
+          done
+          grep -Fq '+kmod-sched-core +kmod-sched-flower +kmod-sched-bpf +kmod-sched-act-vlan' package/network/services/bridger/Makefile || {
+            echo '::error::bridger no longer declares the required TC flower/BPF kernel dependencies'; exit 1;
+          }
+          if grep -qx 'CONFIG_BRIDGER_CLIENT_BRIDGE=y' .config; then
+            echo '::error::Wi-Fi client-bridge/MAT support must remain disabled on XG-040G-MD'
+            exit 1
+          fi
+          grep -qx '# CONFIG_BRIDGER_CLIENT_BRIDGE is not set' .config || {
+            echo '::error::Wi-Fi client-bridge/MAT Kconfig option is not explicitly disabled'; exit 1;
+          }
           # Rust packages use the in-tree prebuilt host toolchain. Validate the
           # complete Kconfig parent -> choice -> selected implementation chain.
           for symbol in CONFIG_RUST_TOOLCHAINOPTS CONFIG_RUST_TOOLCHAIN_PREBUILT \
@@ -654,7 +675,7 @@ jobs:
             echo "::error::Firmware package manifest was not generated"
             exit 1
           fi
-          for package in kmod-airoha-pon-frontend kmod-airoha-en7572 kmod-airoha-xpon; do
+          for package in bridger kmod-sched-core kmod-sched-flower kmod-sched-bpf kmod-sched-act-vlan kmod-airoha-pon-frontend kmod-airoha-en7572 kmod-airoha-xpon; do
             if ! grep -Eq "^${package}[[:space:]]+-[[:space:]]" "$MANIFEST"; then
               echo "::error::Required PON package is missing from firmware: $package"
               exit 1
