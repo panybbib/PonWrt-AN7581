@@ -1,0 +1,797 @@
+diff --git a/device.c b/device.c
+index c3419b9557f4274d952ff3c2f9150470fc7f97cb..8e1d4d2eadca7ed76039fd54fa19dae606f0f7a8 100644
+--- a/device.c
++++ b/device.c
+@@ -209,10 +209,19 @@ struct device *device_create(int ifindex, enum device_type type, const char *nam
+ 
+ 	dev = device_get(ifindex);
+ 	if (dev) {
+-		if (dev->type == type)
++		if (dev->type == type) {
++			if (dev->free_pending) {
++				uloop_timeout_cancel(&dev->delete_timer);
++				dev->free_pending = false;
++			}
+ 			goto out;
++		}
+ 
+ 		device_free(dev);
++		if (device_get(ifindex)) {
++			bridger_nl_request_resync();
++			return NULL;
++		}
+ 	}
+ 
+ 
+@@ -273,62 +282,82 @@ void device_clear_fdb_entries(struct device *dev, struct bridge *br)
+ {
+ 	struct fdb_entry *f, *tmp;
+ 
+-	if (!br)
+-		return;
+-
+ 	list_for_each_entry_safe(f, tmp, &dev->fdb_entries, dev_list)
+-		fdb_delete(br, f);
++		fdb_delete(f->br ? f->br : br, f);
++}
++
++static void device_free_timer_cb(struct uloop_timeout *t)
++{
++	struct device *dev = container_of(t, struct device, delete_timer);
++
++	device_free(dev);
+ }
+ 
+ void device_free(struct device *dev)
+ {
+-	struct bridge *br = device_get_br(dev);
++	struct bridge *br;
+ 	struct device *cur;
+ 
+-	D("Free device %s\n", dev->ifname);
+-
+-	bridger_mat_device_free(dev);
+-	avl_delete(&devices, &dev->node);
++	if (!dev->free_pending) {
++		D("Free device %s\n", dev->ifname);
++		dev->free_pending = true;
++		dev->update = false;
++		dev->delete_timer.cb = device_free_timer_cb;
++
++		br = device_get_br(dev);
++		if (!br && dev->master_ifindex) {
++			struct device *mdev = device_get(dev->master_ifindex);
++			if (mdev)
++				br = mdev->br;
++		}
+ 
+-	if (!br && dev->master_ifindex) {
+-		struct device *mdev = device_get(dev->master_ifindex);
+-		if (mdev)
+-			br = mdev->br;
++		device_clear_flows(dev);
++		device_clear_fdb_entries(dev, br);
++		bridger_nl_device_offload_clear(dev);
++		device_set_tx_attached(dev, false);
++		device_set_attached(dev, false);
++		dev->redirect_dev = 0;
++		bridger_bpf_dev_policy_set(dev);
++		bridger_mat_device_free(dev);
++		if (dev->master) {
++			list_del_init(&dev->member_list);
++			dev->master = NULL;
++		}
++		dev->master_ifindex = 0;
++
++		if (dev->br) {
++			struct device *member, *mtmp;
++			struct fdb_entry *f, *ftmp;
++
++			list_for_each_entry_safe(member, mtmp, &dev->br->members, member_list) {
++				device_clear_fdb_entries(member, dev->br);
++				member->master = NULL;
++				member->master_ifindex = 0;
++				list_del_init(&member->member_list);
++				device_update(member);
++			}
++
++			avl_for_each_element_safe(&dev->br->fdb, f, node, ftmp)
++				fdb_delete(dev->br, f);
++		}
+ 	}
+ 
+-	if (!br && !list_empty(&dev->fdb_entries))
+-		D("WARN freeing device %s with orphaned fdb entries\n", dev->ifname);
+-
+-	device_clear_fdb_entries(dev, br);
+-	device_set_tx_attached(dev, false);
+-	device_set_attached(dev, false);
+-	dev->redirect_dev = 0;
+-	bridger_bpf_dev_policy_set(dev);
+-	if (dev->master)
+-		list_del(&dev->member_list);
++	/* FDB/flow objects retain pointers into this device until TC DEL ACK. */
++	if (!list_empty(&dev->fdb_entries) ||
++	    (dev->br && !avl_is_empty(&dev->br->fdb)) ||
++	    bridger_nl_device_has_flows(dev)) {
++		uloop_timeout_set(&dev->delete_timer, 1000);
++		return;
++	}
+ 
++	avl_delete(&devices, &dev->node);
+ 	avl_for_each_element(&devices, cur, node)
+ 		if (cur->offload_dev == dev)
+ 			cur->offload_dev = NULL;
+ 
+-	if (dev->br) {
+-		struct device *member, *mtmp;
+-		struct fdb_entry *f, *ftmp;
+-
+-		list_for_each_entry_safe(member, mtmp, &dev->br->members, member_list) {
+-			device_clear_fdb_entries(member, dev->br);
+-			member->master = NULL;
+-			member->master_ifindex = 0;
+-			list_del_init(&member->member_list);
+-			device_update(member);
+-		}
+-
+-		avl_for_each_element_safe(&dev->br->fdb, f, node, ftmp)
+-			fdb_delete(dev->br, f);
+-
+-		free(dev->br);
+-	}
+-
++	if (dev->master)
++		list_del_init(&dev->member_list);
++	free(dev->br);
+ 	free(dev->vlan);
+ 	free(dev);
+ }
+@@ -356,6 +385,8 @@ static struct device *device_get_offload_dev(struct device *dev)
+ 		goto out;
+ 
+ 	dev = device_get(index);
++	if (dev && dev->free_pending)
++		dev = NULL;
+ 
+ out:
+ 	globfree(&g);
+@@ -376,7 +407,7 @@ static void __device_update(struct device *dev)
+ 	struct bridge *old_br;
+ 	bool attach;
+ 
+-	if (!dev->update)
++	if (!dev->update || dev->free_pending)
+ 		return;
+ 
+ 	dev->update = false;
+diff --git a/device.h b/device.h
+index 443f4428a81eb42df44e6a0575e0f1b4a96cb9c3..5cded79c04b06365930a0abe778eea8a9cbd8091 100644
+--- a/device.h
++++ b/device.h
+@@ -14,7 +14,9 @@ enum device_type {
+ 
+ struct device {
+ 	struct avl_node node;
++	struct uloop_timeout delete_timer;
+ 	int master_ifindex;
++	bool free_pending;
+ 
+ 	enum device_type type;
+ 	char ifname[IFNAMSIZ];
+@@ -95,8 +97,11 @@ static inline unsigned int device_offload_chain_len(struct device *dev)
+ {
+ 	unsigned int len = 0;
+ 
+-	for (; dev; dev = dev->offload_dev)
++	for (; dev; dev = dev->offload_dev) {
++		if (dev->free_pending)
++			return 0;
+ 		len++;
++	}
+ 
+ 	return len;
+ }
+diff --git a/fdb.c b/fdb.c
+index 281d16850533fc472ee0b525034d7a811d8625b0..9b652bcd354ea5e51fc41da4d1c6fe62741299e2 100644
+--- a/fdb.c
++++ b/fdb.c
+@@ -7,17 +7,31 @@
+ #include "bridger.h"
+ 
+ #define FDB_DELETE_GRACE_MS	2000
++#define FDB_RETRY_MS		1000
+ 
+ static int fdb_key_cmp(const void *k1, const void *k2, void *ptr)
+ {
+ 	return memcmp(k1, k2, sizeof(struct fdb_key));
+ }
+ 
++static bool fdb_has_flows(struct fdb_entry *f)
++{
++	return !list_empty(&f->flows_in) || !list_empty(&f->flows_out);
++}
++
++static void fdb_apply_pending_device(struct fdb_entry *f);
++
+ static void fdb_delete_timer_cb(struct uloop_timeout *t)
+ {
+ 	struct fdb_entry *f = container_of(t, struct fdb_entry, delete_timer);
+ 
+-	fdb_delete(f->br, f);
++	if (f->deleting) {
++		fdb_delete(f->br, f);
++		return;
++	}
++
++	if (f->device_update_pending)
++		fdb_apply_pending_device(f);
+ }
+ 
+ void fdb_init(struct bridge *br)
+@@ -36,6 +50,9 @@ struct fdb_entry *fdb_create(struct bridge *br, const struct fdb_key *key, struc
+ {
+ 	struct fdb_entry *f;
+ 
++	if (!dev || dev->free_pending)
++		return NULL;
++
+ 	f = fdb_get(br, key);
+ 	if (f) {
+ 		fdb_set_device(f, dev);
+@@ -59,19 +76,54 @@ struct fdb_entry *fdb_create(struct bridge *br, const struct fdb_key *key, struc
+ 	return f;
+ }
+ 
+-void fdb_delete(struct bridge *br, struct fdb_entry *f)
++static void fdb_release(struct fdb_entry *f)
+ {
++	struct device *old_dev = f->dev;
++
+ 	uloop_timeout_cancel(&f->delete_timer);
+-	D("Delete fdb vlan %d entry %s\n", f->key.vlan, format_macaddr(f->key.addr));
+-	fdb_set_device(f, NULL);
+-	avl_delete(&br->fdb, &f->node);
++	if (!list_empty(&f->dev_list))
++		list_del_init(&f->dev_list);
++	f->dev = NULL;
++	if (old_dev && !old_dev->br)
++		bridger_bpf_flush_pending(old_dev, &f->key);
++	avl_delete(&f->br->fdb, &f->node);
+ 	free(f);
+ }
+ 
+-void fdb_schedule_delete(struct fdb_entry *f)
++void fdb_delete(struct bridge *br, struct fdb_entry *f)
+ {
+-	/* Keep only the metadata during the grace period, never live flows. */
++	bool was_invalidated = f->invalidated;
++
++	/* The entry owns its bridge reference until final release. */
++	(void)br;
++
++	if (!f->deleting) {
++		f->deleting = true;
++		f->device_update_pending = false;
++		f->pending_ifindex = 0;
++		f->pending_ifname[0] = '\0';
++	}
++
+ 	fdb_invalidate(f);
++	if (was_invalidated)
++		fdb_clear_flows(f);
++	if (fdb_has_flows(f)) {
++		uloop_timeout_set(&f->delete_timer, FDB_RETRY_MS);
++		return;
++	}
++
++	fdb_release(f);
++}
++
++void fdb_schedule_delete(struct fdb_entry *f)
++{
++	if (!f->deleting) {
++		f->deleting = true;
++		f->device_update_pending = false;
++		f->pending_ifindex = 0;
++		f->pending_ifname[0] = '\0';
++		fdb_invalidate(f);
++	}
+ 	uloop_timeout_set(&f->delete_timer, FDB_DELETE_GRACE_MS);
+ }
+ 
+@@ -86,33 +138,76 @@ void fdb_invalidate(struct fdb_entry *f)
+ 		bridger_bpf_flush_pending(f->dev, &f->key);
+ }
+ 
+-void fdb_set_device(struct fdb_entry *f, struct device *dev)
++static void fdb_apply_device(struct fdb_entry *f, struct device *dev)
+ {
+-	struct device *old_dev;
++	struct device *old_dev = f->dev;
++
++	if (old_dev != dev) {
++		if (!list_empty(&f->dev_list))
++			list_del_init(&f->dev_list);
++		f->dev = dev;
++		if (dev)
++			list_add(&f->dev_list, &dev->fdb_entries);
++	}
+ 
+-	/* Only a confirmed FDB update may make an invalidated entry usable. */
+-	uloop_timeout_cancel(&f->delete_timer);
++	f->pending_ifindex = 0;
++	f->pending_ifname[0] = '\0';
++	f->device_update_pending = false;
+ 	f->invalidated = false;
+-	f->updated = false;
++	uloop_timeout_cancel(&f->delete_timer);
++}
++
++static void fdb_apply_pending_device(struct fdb_entry *f)
++{
++	struct device *dev;
+ 
+-	if (f->dev == dev)
++	fdb_clear_flows(f);
++	if (fdb_has_flows(f)) {
++		uloop_timeout_set(&f->delete_timer, FDB_RETRY_MS);
+ 		return;
++	}
+ 
+-	old_dev = f->dev;
++	dev = NULL;
++	if (f->pending_ifindex) {
++		dev = device_get(f->pending_ifindex);
++		if (!dev || dev->free_pending ||
++		    strcmp(dev->ifname, f->pending_ifname)) {
++			fdb_delete(f->br, f);
++			return;
++		}
++	}
++	fdb_apply_device(f, dev);
++}
+ 
+-	if (f->dev)
+-		D("Set fdb vlan %d entry %s device to %s\n",
+-		  f->key.vlan, format_macaddr(f->key.addr), dev ? dev->ifname : "(none)");
++void fdb_set_device(struct fdb_entry *f, struct device *dev)
++{
++	bool was_invalidated = f->invalidated || f->deleting ||
++			       f->device_update_pending;
+ 
+-	fdb_clear_flows(f);
+-	if (!list_empty(&f->dev_list))
+-		list_del_init(&f->dev_list);
+-	f->dev = dev;
+-	if (dev)
+-		list_add(&f->dev_list, &dev->fdb_entries);
++	if (!dev || dev->free_pending) {
++		fdb_delete(f->br, f);
++		return;
++	}
+ 
+-	if (old_dev && !old_dev->br)
+-		bridger_bpf_flush_pending(old_dev, &f->key);
++	uloop_timeout_cancel(&f->delete_timer);
++	f->deleting = false;
++	f->updated = false;
++
++	if (!was_invalidated && f->dev == dev)
++		return;
++
++	fdb_invalidate(f);
++	if (was_invalidated)
++		fdb_clear_flows(f);
++	if (fdb_has_flows(f)) {
++		f->device_update_pending = true;
++		f->pending_ifindex = device_ifindex(dev);
++		snprintf(f->pending_ifname, sizeof(f->pending_ifname), "%s", dev->ifname);
++		uloop_timeout_set(&f->delete_timer, FDB_RETRY_MS);
++		return;
++	}
++
++	fdb_apply_device(f, dev);
+ }
+ 
+ void fdb_clear_flows(struct fdb_entry *f)
+diff --git a/fdb.h b/fdb.h
+index c94aefa51a16a5d862e8938ab9ec3049dc357d16..27f764e0b28de168cd015f9a9ec3b512bbf6a08c 100644
+--- a/fdb.h
++++ b/fdb.h
+@@ -13,6 +13,10 @@ struct fdb_key {
+ struct fdb_entry {
+ 	struct avl_node node;
+ 	struct uloop_timeout delete_timer;
++	bool deleting;
++	bool device_update_pending;
++	int pending_ifindex;
++	char pending_ifname[IFNAMSIZ];
+ 
+ 	struct fdb_key key;
+ 	uint16_t ndm_state;
+diff --git a/flow.c b/flow.c
+index eaf8be9e32e9a0e7978e44fb89be8e38ab6da1b6..db3336ed1d2ab3200a611b2cbbea64ee6229c853 100644
+--- a/flow.c
++++ b/flow.c
+@@ -30,11 +30,10 @@ static AVL_TREE(flows, flow_key_cmp, false, NULL);
+ static AVL_TREE(sorted_flows, flow_sort_key_cmp, true, NULL);
+ 
+ static void
+-__bridger_flow_delete(struct bridger_flow *flow)
++__bridger_flow_unlink(struct bridger_flow *flow)
+ {
+ 	list_del(&flow->fdb_in_list);
+ 	list_del(&flow->fdb_out_list);
+-	avl_delete(&sorted_flows, &flow->sort_node);
+ }
+ 
+ static void
+@@ -52,14 +51,31 @@ flow_debug_msg(struct bridger_flow *flow, const char *type)
+ 	  flow->idle);
+ }
+ 
+-void bridger_flow_delete(struct bridger_flow *flow)
++int bridger_flow_delete(struct bridger_flow *flow)
+ {
+-	flow_debug_msg(flow, "Delete");
+-	__bridger_flow_delete(flow);
++	int ret;
++
++	if (!flow->delete_pending) {
++		flow_debug_msg(flow, "Delete");
++		flow->delete_pending = true;
++		flow->offload_del_pending = false;
++		flow->offload_add_pending = false;
++		avl_delete(&sorted_flows, &flow->sort_node);
++		bridger_bpf_flow_delete(flow);
++	}
++
++	/* Keep the flow and its FDB references alive until TC confirms removal. */
++	ret = bridger_nl_flow_offload_del(flow);
++	if (ret) {
++		D("Retry deletion of flow %s -> %s: netlink error %d\n",
++		  format_macaddr(flow->key.src), format_macaddr(flow->key.dest), ret);
++		return ret;
++	}
++
++	__bridger_flow_unlink(flow);
+ 	avl_delete(&flows, &flow->node);
+-	bridger_bpf_flow_delete(flow);
+-	bridger_nl_flow_offload_del(flow);
+ 	free(flow);
++	return 0;
+ }
+ 
+ void bridger_check_pending_flow(struct bridger_flow_key *key,
+@@ -80,7 +96,7 @@ void bridger_check_pending_flow(struct bridger_flow_key *key,
+ 		return;
+ 
+ 	dev = device_get(key->ifindex);
+-	if (!dev || !dev->attached)
++	if (!dev || !dev->attached || dev->free_pending)
+ 		return;
+ 
+ 	br = device_get_br(dev);
+@@ -93,6 +109,8 @@ void bridger_check_pending_flow(struct bridger_flow_key *key,
+ 		return;
+ 
+ 	fdb_in = fdb_get(br, &fkey);
++	if (fdb_in && (!fdb_in->dev || fdb_in->dev->free_pending))
++		return;
+ 
+ 	if (fdb_in && fdb_in->dev != dev) {
+ 		D("Pending flow disagrees with FDB: %s on %s, packet on %s\n",
+@@ -121,11 +139,15 @@ void bridger_check_pending_flow(struct bridger_flow_key *key,
+ 
+ 		fdb_in->kernel_seen = false;
+ 		fdb_set_device(fdb_in, dev);
++		if (fdb_in->invalidated)
++			return;
+ 	}
+ 
+ 	if (dev->redirect_dev) {
+ 		if (!fdb_in) {
+ 			fdb_in = fdb_create(br, &fkey, dev);
++			if (!fdb_in)
++				return;
+ 			fdb_in->ndm_state = NUD_REACHABLE;
+ 		}
+ 
+@@ -145,6 +167,8 @@ void bridger_check_pending_flow(struct bridger_flow_key *key,
+ 		if (fdb_out && !fdb_out->is_local)
+ 			fdb_out = NULL;
+ 	}
++	if (fdb_out && (!fdb_out->dev || fdb_out->dev->free_pending))
++		return;
+ 
+ 	D("Pending flow on %s: %s -> %s @%d num_packets=%"PRIu64" -> %s\n",
+ 	  dev->ifname,
+@@ -153,7 +177,9 @@ void bridger_check_pending_flow(struct bridger_flow_key *key,
+ 	  key->vlan & BRIDGER_VLAN_ID, val->packets,
+ 	  fdb_out ? fdb_out->dev->ifname : "(unknown)");
+ 
+-	if (!fdb_in || !fdb_out || fdb_out->invalidated)
++	if (!fdb_in || !fdb_out || fdb_in->invalidated ||
++	    fdb_out->invalidated || !fdb_in->dev || !fdb_out->dev ||
++	    fdb_in->dev->free_pending || fdb_out->dev->free_pending)
+ 		return;
+ 
+ 	if (device_match_phys_switch(fdb_in->dev, fdb_out->dev))
+@@ -199,15 +225,22 @@ void bridger_check_pending_flow(struct bridger_flow_key *key,
+ 
+ 	flow = avl_find_element(&flows, key, flow, node);
+ 	if (flow) {
++		if (flow->delete_pending)
++			return;
+ 		flow->cur_packets += val->packets;
++
+ 		if (flow->fdb_in == fdb_in && flow->fdb_out == fdb_out &&
+ 		    flow->offload.target_port == target_port &&
+ 		    flow->offload.vlan == out_vlan &&
+ 		    flow->offload.redirect_flags == redirect_flags)
+ 			return;
+ 
+-		__bridger_flow_delete(flow);
+-	} else {
++		if (bridger_flow_delete(flow))
++			return;
++		flow = NULL;
++	}
++
++	if (!flow) {
+ 		flow = calloc(1, sizeof(*flow));
+ 		flow->node.key = &flow->key;
+ 		flow->sort_node.key = &flow->avg_packets;
+@@ -243,15 +276,26 @@ void bridger_check_pending_flow(struct bridger_flow_key *key,
+ 			return;
+ 		}
+ 
+-		bridger_flow_delete(victim);
++		if (bridger_flow_delete(victim)) {
++			/* The BPF slot is already released; retry once before giving up. */
++			ret = bridger_bpf_flow_upload(flow);
++			if (ret) {
++				bridger_flow_delete(flow);
++				return;
++			}
++			break;
++		}
+ 	}
+ 
+ 	if (!fdb_in->dev->br && !fdb_out->dev->br &&
+ 	    !bridger_mat_dev_is_port(fdb_in->dev) &&
+ 	    !bridger_mat_dev_is_port(fdb_out->dev))
+ 		bridger_nl_flow_offload_add(flow);
+-	else
+-		bridger_nl_flow_offload_del(flow);
++	else {
++		ret = bridger_nl_flow_offload_del(flow);
++		flow->offload_del_pending = !!ret;
++		flow->offload_add_pending = false;
++	}
+ }
+ 
+ static void
+@@ -272,6 +316,27 @@ bridger_flow_update_cb(struct uloop_timeout *timeout)
+ 	}
+ 
+ 	avl_for_each_element_safe(&flows, flow, node, tmp) {
++		if (flow->delete_pending) {
++			bridger_flow_delete(flow);
++			continue;
++		}
++
++		if (flow->offload_del_pending) {
++			if (bridger_nl_flow_offload_del(flow))
++				continue;
++			flow->offload_del_pending = false;
++		}
++
++		if (flow->offload_add_pending) {
++			int ret = bridger_nl_flow_offload_add(flow);
++
++			/* Retry only the deferred delete/add transition, not a failed add. */
++			if (!flow->offload_ifindex)
++				flow->offload_add_pending = false;
++			if (ret && flow->offload_ifindex)
++				continue;
++		}
++
+ 		avl_delete(&sorted_flows, &flow->sort_node);
+ 		bridger_bpf_flow_update(flow);
+ 		bridger_nl_flow_offload_update(flow);
+diff --git a/flow.h b/flow.h
+index 8ad0c6e492c3b8d43f5d0d16bc3b80d4216dbde6..f8d723c5d7a9d9369d4504bf69a960b0e43161f6 100644
+--- a/flow.h
++++ b/flow.h
+@@ -18,13 +18,16 @@ struct bridger_flow {
+ 	int idle;
+ 
+ 	int offload_ifindex;
++	bool delete_pending;
++	bool offload_del_pending;
++	bool offload_add_pending;
+ 
+ 	struct fdb_entry *fdb_in, *fdb_out;
+ 	struct list_head fdb_in_list, fdb_out_list;
+ };
+ 
+ int bridger_flow_init(void);
+-void bridger_flow_delete(struct bridger_flow *flow);
++int bridger_flow_delete(struct bridger_flow *flow);
+ void bridger_check_pending_flow(struct bridger_flow_key *key, struct bridger_pending_flow *val);
+ 
+ #endif
+diff --git a/nl.c b/nl.c
+index 13269cf79c25f52ea857e55744bfd11334165f81..7043b1e178eaf2a76db601910f1719f627c1f5b5 100644
+--- a/nl.c
++++ b/nl.c
+@@ -33,6 +33,7 @@ static struct uloop_timeout resync_timer;
+ static bool has_flow_offload;
+ static bool ignore_errors;
+ static bool recv_idle;
++static int last_kernel_error;
+ 
+ static int offload_handle_cmp(const void *k1, const void *k2, void *ptr)
+ {
+@@ -206,6 +207,8 @@ handle_newlink(struct nlmsghdr *nh)
+ 		if (!dev)
+ 			return;
+ 	}
++	if (!dev)
++		return;
+ 
+ 	dev->resync_seen = true;
+ 	dev->carrier = !!(ifi->ifi_flags & IFF_LOWER_UP);
+@@ -370,7 +373,7 @@ handle_neigh(struct nlmsghdr *nh, bool add)
+ 		return;
+ 
+ 	dev = device_get(r->ndm_ifindex);
+-	if (!dev)
++	if (!dev || dev->free_pending)
+ 		return;
+ 
+ 	br = dev->br;
+@@ -400,6 +403,8 @@ handle_neigh(struct nlmsghdr *nh, bool add)
+ 		return;
+ 
+ 	f = fdb_create(br, &key, dev);
++	if (!f)
++		return;
+ 	f->ndm_state = r->ndm_state;
+ 	f->is_local = (r->ndm_state == NUD_PERMANENT);
+ 	f->resync_seen = true;
+@@ -895,8 +900,15 @@ int bridger_nl_flow_offload_add(struct bridger_flow *flow)
+ 	if (!has_flow_offload)
+ 		return -EOPNOTSUPP;
+ 
+-	if (flow->offload_ifindex)
+-		bridger_nl_flow_offload_del(flow);
++	if (flow->offload_ifindex) {
++		ret = bridger_nl_flow_offload_del(flow);
++		if (ret) {
++			flow->offload_add_pending = true;
++			return ret;
++		}
++	}
++	flow->offload_add_pending = false;
++	flow->offload_del_pending = false;
+ 
+ 	/*
+ 	 * A DSA user port cannot redirect to a device behind its conduit.
+@@ -920,6 +932,8 @@ int bridger_nl_flow_offload_add(struct bridger_flow *flow)
+ 	flow->offload_ifindex = ifindex;
+ 	flow->offload_node.key = (void *)(uintptr_t)bridger_nl_flow_handle(flow);
+ 	avl_insert(&offload_flows, &flow->offload_node);
++	flow->offload_del_pending = false;
++	flow->offload_add_pending = false;
+ 
+ 	return 0;
+ }
+@@ -955,29 +969,72 @@ void bridger_nl_flow_offload_update(struct bridger_flow *flow)
+ 	nl_wait_for_ack(cmd_sock);
+ }
+ 
+-void bridger_nl_flow_offload_del(struct bridger_flow *flow)
++int bridger_nl_flow_offload_del(struct bridger_flow *flow)
+ {
+ 	struct nl_msg *msg;
+-	int ifindex;
++	int ifindex, ret;
+ 
+ 	if (!has_flow_offload)
+-		return;
++		return 0;
+ 
+ 	ifindex = flow->offload_ifindex;
+ 	if (!ifindex)
+-		return;
++		return 0;
+ 
+-	avl_delete(&offload_flows, &flow->offload_node);
+-	flow->offload_ifindex = 0;
+ 	msg = bridger_nl_flow_offload_msg(flow, ifindex, RTM_DELTFILTER);
+-	nl_send_auto_complete(cmd_sock, msg);
++	if (!msg)
++		return -ENOMEM;
++
++	last_kernel_error = 0;
++	ret = nl_send_auto_complete(cmd_sock, msg);
+ 	nlmsg_free(msg);
++	if (ret < 0)
++		return ret;
+ 
+-	ignore_errors = true;
+-	nl_wait_for_ack(cmd_sock);
+-	ignore_errors = false;
++	ret = nl_wait_for_ack(cmd_sock);
++	if (last_kernel_error == -ENOENT)
++		ret = 0;
++	else if (last_kernel_error == -ENODEV) {
++		struct device *dev = device_get(ifindex);
++
++		/* A vanished netdevice cannot retain a TC filter. */
++		if (!dev || if_nametoindex(dev->ifname) != ifindex)
++			ret = 0;
++	}
++	if (ret)
++		return ret;
+ 
++	/* Only release userspace ownership after the kernel confirms deletion. */
++	avl_delete(&offload_flows, &flow->offload_node);
++	flow->offload_ifindex = 0;
+ 	flow->offload_packets = 0;
++	return 0;
++}
++
++void bridger_nl_device_offload_clear(struct device *dev)
++{
++	struct bridger_flow *flow, *tmp;
++	int ifindex = device_ifindex(dev);
++
++	avl_for_each_element_safe(&offload_flows, flow, offload_node, tmp) {
++		if (flow->offload_ifindex != ifindex)
++			continue;
++
++		if (bridger_nl_flow_offload_del(flow) && !flow->delete_pending)
++			flow->offload_del_pending = true;
++	}
++}
++
++bool bridger_nl_device_has_flows(struct device *dev)
++{
++	struct bridger_flow *flow;
++	int ifindex = device_ifindex(dev);
++
++	avl_for_each_element(&offload_flows, flow, offload_node)
++		if (flow->offload_ifindex == ifindex)
++			return true;
++
++	return false;
+ }
+ 
+ int bridger_nl_device_attach(struct device *dev, bool tx)
+@@ -1049,6 +1106,7 @@ bridge_nl_error_cb(struct sockaddr_nl *nla, struct nlmsgerr *err,
+ 	int len = nlh->nlmsg_len;
+ 	const char *errstr = "(unknown)";
+ 
++	last_kernel_error = err->error;
+ 	if (ignore_errors)
+ 		return NL_SKIP;
+ 
+diff --git a/nl.h b/nl.h
+index ed684f7c5e84ff16c03edb81080a62e3d7deab47..d7cdb32bad78f4165b8cadacf7ba6f854abad94f 100644
+--- a/nl.h
++++ b/nl.h
+@@ -16,7 +16,9 @@ void bridger_nl_bpf_detach(int ifindex, unsigned int prio, bool ingress);
+ 
+ int bridger_nl_flow_offload_add(struct bridger_flow *flow);
+ void bridger_nl_flow_offload_update(struct bridger_flow *flow);
+-void bridger_nl_flow_offload_del(struct bridger_flow *flow);
++int bridger_nl_flow_offload_del(struct bridger_flow *flow);
++void bridger_nl_device_offload_clear(struct device *dev);
++bool bridger_nl_device_has_flows(struct device *dev);
+ 
+ int bridger_nl_fdb_refresh(struct fdb_entry *f);
+ 
