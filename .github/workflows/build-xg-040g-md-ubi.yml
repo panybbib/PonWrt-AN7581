@@ -160,7 +160,13 @@ jobs:
             echo "::error::Unused MT76 98K/NPU Wi-Fi patches remain"
             exit 1
           fi
-          if find target/linux/airoha/patches-6.18 -maxdepth 1 -type f | grep -Ei '/(990-01-|990-02-|992-.*wed|997-.*wed|994-.*mt7916|998-1[0-2]-)' | grep -q .; then
+          for obsolete in \
+            target/linux/airoha/patches-6.18/998-10-net-airoha-add-direct-intra-bss-ppe-offload.patch \
+            target/linux/airoha/patches-6.18/998-11-net-airoha-extend-direct-intra-bss-offload-to-ipv6.patch \
+            target/linux/airoha/patches-6.18/998-12-net-airoha-extend-direct-intra-bss-offload-to-udp.patch; do
+            test ! -e "$obsolete"
+          done
+          if find target/linux/airoha/patches-6.18 -maxdepth 1 -type f | grep -Ei '/(990-01-|990-02-|992-.*wed|997-.*wed|994-.*mt7916)' | grep -q .; then
             echo "::error::Unused Airoha WED/MT7916/intra-BSS patch remains"
             exit 1
           fi
