@@ -664,6 +664,7 @@ jobs:
           fi
 
       - name: Compile firmware
+        id: compile
         run: |
           set -euo pipefail
 
@@ -717,7 +718,31 @@ jobs:
           echo "[OK] Cargo and rustc are executable, version-matched, and use staging_dir/host."
 
           [ -x staging_dir/host/bin/ccache ] && staging_dir/host/bin/ccache -z || true
-          make -j"$(nproc)" || make -j1 V=s
+          BUILD_LOG="$RUNNER_TEMP/sync-build.log"
+          echo "Build log: $BUILD_LOG"
+          if make -j"$(nproc)" 2>&1 | tee "$BUILD_LOG"; then
+            echo "[OK] Parallel firmware build completed"
+          else
+            echo "::warning::Parallel build failed; retrying serially with verbose diagnostics"
+            make -j1 V=s 2>&1 | tee -a "$BUILD_LOG"
+          fi
+
+      - name: Diagnose and summarize build failure
+        if: always() && steps.compile.outcome == 'failure'
+        env:
+          BUILD_LOG: ${{ runner.temp }}/sync-build.log
+        run: |
+          set -euo pipefail
+          python3 scripts/diagnose-build-failure.py "$BUILD_LOG"
+
+      - name: Upload Sync build diagnostics
+        if: always() && steps.compile.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sync-build-diagnostics-${{ github.run_number }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sync-build.log
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Save Build Cache
         if: success() && (github.event.inputs['编译缓存模式'] || '使用缓存') != '不使用缓存' && steps.cache-restore.outputs.cache-hit != 'true'
