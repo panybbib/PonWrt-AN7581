@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     permissions:
-      contents: read
+      contents: write
       actions: write
 
     outputs:
@@ -49,6 +49,11 @@ jobs:
         # Assert the ccache compiler check remains a valid two-command sequence.
         run: |
           bash -n scripts/customize.sh
+          bash -n scripts/zero-fuzz-patch-wrapper.sh
+          bash -n scripts/test-zero-fuzz-patch-wrapper.sh
+          bash scripts/test-zero-fuzz-patch-wrapper.sh
+          python3 -m py_compile scripts/rebuild-zero-fuzz-patches.py
+          python3 scripts/test-rebuild-zero-fuzz-patches.py
           python3 - <<'PY'
           import ast
           import re
@@ -331,7 +336,7 @@ jobs:
           test "$RUST_SYSROOT" = "$EXPECTED_SYSROOT" || { echo "::error::Rust sysroot mismatch: $RUST_SYSROOT"; exit 1; }
           echo "[OK] Rust host toolchain $RUST_VERSION installed in $EXPECTED_SYSROOT"
 
-      - name: Snapshot patched Airoha PPE source for L2B patch diagnosis
+      - name: Snapshot patched Airoha PPE source and audit strict kernel patches
         id: airoha-ppe-snapshot
         if: always()
         run: |
@@ -342,11 +347,39 @@ jobs:
           printf 'kernel_version=%s\n' "6.18.60" >> "$SNAPSHOT_DIR/build-info.txt"
           cp target/linux/airoha/patches-6.18/998-*.patch "$SNAPSHOT_DIR/" 2>/dev/null || true
 
-          # Re-run the exact kernel prepare/patch stage and retain the partially patched tree.
+          # Strictly apply every kernel patch. A strict miss is captured, rolled
+          # back, then replayed with normal fuzz only to expose later patches in
+          # the real 6.18.60 application sequence.
+          STRICT_PATCH_BIN="$RUNNER_TEMP/strict-patch-bin"
+          ZERO_FUZZ_AUDIT_DIR="$RUNNER_TEMP/zero-fuzz-audit"
+          rm -rf "$ZERO_FUZZ_AUDIT_DIR" "$STRICT_PATCH_BIN"
+          mkdir -p "$STRICT_PATCH_BIN" "$ZERO_FUZZ_AUDIT_DIR"
+          chmod +x "$GITHUB_WORKSPACE/scripts/zero-fuzz-patch-wrapper.sh"
+          ln -sf "$GITHUB_WORKSPACE/scripts/zero-fuzz-patch-wrapper.sh" "$STRICT_PATCH_BIN/patch"
+          export ZERO_FUZZ_AUDIT_DIR
+          export ZERO_FUZZ_REAL_PATCH=/usr/bin/patch
+          export PATCH="$STRICT_PATCH_BIN/patch"
+          export PATH="$STRICT_PATCH_BIN:$PATH"
+          echo "Strict patch executable: $(command -v patch)"
+          echo "PATCH=$PATCH"
+          patch --version | head -n 1
+
           set +e
-          make target/linux/prepare V=s 2>&1 | tee "$SNAPSHOT_DIR/target-linux-prepare.log"
+          make PATCH="$STRICT_PATCH_BIN/patch" target/linux/prepare V=s 2>&1 | tee "$SNAPSHOT_DIR/target-linux-prepare.log"
           prepare_status=${PIPESTATUS[0]}
+          if [ ! -s "$ZERO_FUZZ_AUDIT_DIR/invocations.log" ]; then
+            echo "::error::Strict patch wrapper was not invoked by target/linux/prepare"
+            prepare_status=87
+            printf 'fuzz=unknown\n' >> "$GITHUB_OUTPUT"
+          elif grep -q '^ZERO_FUZZ_AUDIT_MISS ' "$SNAPSHOT_DIR/target-linux-prepare.log"; then
+            echo "[FAIL] One or more kernel patches still require fuzz; preserving full audit."
+            printf 'fuzz=1\n' >> "$GITHUB_OUTPUT"
+            prepare_status=86
+          else
+            printf 'fuzz=0\n' >> "$GITHUB_OUTPUT"
+          fi
           set -e
+          cp -a "$ZERO_FUZZ_AUDIT_DIR" "$SNAPSHOT_DIR/zero-fuzz-audit"
           printf '%s\n' "$prepare_status" > "$SNAPSHOT_DIR/prepare-exit-status.txt"
 
           find build_dir -type f -path '*/drivers/net/ethernet/airoha/airoha_ppe.c' -print 2>/dev/null > "$SNAPSHOT_DIR/source-paths.txt" || true
@@ -377,6 +410,35 @@ jobs:
           path: ${{ runner.temp }}/airoha-ppe-snapshot.tar.gz
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Rebuild, commit and redispatch zero-fuzz patch fixes
+        if: steps.airoha-ppe-snapshot.outputs.fuzz == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repairs="$(git log -n 10 --format=%s | grep -Fxc 'fix(ubi): remove non-zero fuzz from kernel patches' || true)"
+          if [ "$repairs" -ge 5 ]; then
+            echo "::error::Reached the five-commit UBI zero-fuzz auto-repair safety limit"
+            exit 1
+          fi
+          python3 scripts/rebuild-zero-fuzz-patches.py "$RUNNER_TEMP/airoha-ppe-snapshot/zero-fuzz-audit" "$GITHUB_WORKSPACE"
+          git diff --check
+          git add -- target/linux/generic target/linux/airoha/patches-6.18
+          if git diff --cached --quiet; then
+            echo "::error::Zero-fuzz audit found misses but no patch files were rebuilt"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "fix(ubi): remove non-zero fuzz from kernel patches"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/build-xg-040g-md-ubi.yml/dispatches" \
+            -d "{\"ref\":\"$GITHUB_REF_NAME\"}"
 
       - name: Stop after failed Airoha kernel patch preparation
         if: steps.airoha-ppe-snapshot.outcome == 'success'
