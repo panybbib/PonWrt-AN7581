@@ -42,7 +42,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +    RESULT_DEVICE_BUSY, RESULT_INSTANCE_EXISTS, RESULT_PARAMETER_ERROR, RESULT_SUCCESS,
 +    RESULT_UNKNOWN_INSTANCE, RESULT_UNKNOWN_ME,
  };
-@@ -233,7 +233,8 @@ pub struct Mib {
+@@ -233,7 +233,9 @@ pub struct Mib {
      table_snapshot: Option<TableSnapshot>,
      upload_snapshot: Vec<UploadRecord>,
      onu_serial: [u8; 8],
@@ -52,17 +52,16 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
      attribute_value_changes: Vec<AttributeValueChange>,
      enhanced_security: bool,
  }
-@@ -270,6 +271,7 @@ impl Mib {
+@@ -270,6 +272,8 @@ impl Mib {
              upload_snapshot: Vec::new(),
              onu_serial,
              pending_master_session_key: None,
 +            pending_reboot: false,
 +            reboot_scheduled: false,
-+            reboot_scheduled: false,
              attribute_value_changes: Vec::new(),
              enhanced_security: !identity.disable_enhanced_security,
          };
-@@ -539,4 +541,11 @@
+@@ -539,4 +543,11 @@
      pub fn dispatch(&mut self, request: &Request<'_>) -> Response {
 +        /* Reboot is action 0x0b for the ONU-G ME in both OMCI encodings. */
 +        if request.message_type == 0x4b
@@ -74,7 +73,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
          if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && !self.enhanced_security {
              /* The disabled class is absent from the MIB and the OMCI class table, so it is an unknown ME. */
              return Response::new(request, RESULT_UNKNOWN_ME);
-@@ -839,6 +848,6 @@
+@@ -839,6 +850,6 @@
  
          if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && request.entity_id == 0 {
 -            if self.apply_enhanced_security_updates(&updates).is_err() {
@@ -82,7 +81,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
                  return Response::new(request, RESULT_ATTRIBUTE_FAILED);
              }
              self.increment_mib_sync();
-@@ -933,5 +942,28 @@
+@@ -933,5 +944,28 @@
          }
          Ok(())
      }
@@ -111,7 +110,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +    }
 +
      fn enhanced_security_step1(&mut self) -> Result<(), ()> {
-@@ -1054,6 +1086,39 @@
+@@ -1054,6 +1088,54 @@
          self.queue_avc(9, vec![state]);
      }
  
@@ -166,7 +165,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
      pub fn take_pending_master_session_key(&mut self) -> Option<[u8; 16]> {
          self.pending_master_session_key.take()
      }
-@@ -1140,6 +1205,7 @@
+@@ -1140,6 +1222,7 @@
          self.table_snapshot = None;
          self.upload_snapshot.clear();
          self.pending_master_session_key = None;
@@ -174,15 +173,16 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
          self.attribute_value_changes.clear();
          Response::new(request, 0)
      }
-@@ -1672,6 +1738,7 @@
+@@ -1672,6 +1755,8 @@
              upload_snapshot: Vec::new(),
              onu_serial: [0; 8],
              pending_master_session_key: None,
 +            pending_reboot: false,
++            reboot_scheduled: false,
              attribute_value_changes: Vec::new(),
              enhanced_security: true,
          }
-@@ -2223,1 +2290,118 @@
+@@ -2223,1 +2308,120 @@
 +    #[test]
 +    fn enhanced_security_set_rolls_back_all_mutations_on_late_error() {
 +        let mut mib = Mib::from_identity(&IdentityConfig::default());
@@ -386,13 +386,13 @@ diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src
  use self::backend::DataPathBackend;
  use self::control::{start_server, StatusHub};
  use self::mib::{Mib, CLASS_CTC_LOID_AUTH};
-@@ -197,4 +201,5 @@
+@@ -197,4 +200,5 @@
              if line_is_down(&error) {
                  cache.clear();
 +                mib.cancel_pending_reboot();
                  continue;
              }
-@@ -201,4 +206,8 @@
+@@ -201,4 +205,7 @@
              return Err(error);
          }
 +        if !retransmission && mib.take_pending_reboot() {
@@ -400,7 +400,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src
 +        }
          let result = response.result();
          status.record_tx(&request, result, retransmission);
-@@ -223,2 +232,14 @@
+@@ -223,2 +230,14 @@
      }
  }
 +
