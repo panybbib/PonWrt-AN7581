@@ -747,6 +747,32 @@ if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/08-pon-userspace-hua
     ./scripts/feeds install -p pon_userspace -f
 fi
 
+if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/14-pon-userspace-patch14-me332-reboot-lifecycle.patch" ]; then
+    XPON_MIB="./feeds/pon_userspace/airoha-pon-daemons/src/src/omci/mib.rs"
+    XPON_OMCI="./feeds/pon_userspace/airoha-pon-daemons/src/src/omci/mod.rs"
+    XPON_STATUS="./feeds/pon_userspace/airoha-ponctl/src/src/status.rs"
+
+    if ! grep -Fq "apply_enhanced_security_updates_atomic" "$XPON_MIB" 2>/dev/null \
+        || ! grep -Fq "schedule_system_reboot" "$XPON_OMCI" 2>/dev/null \
+        || ! grep -Fq "missing_optical_channels_are_not_synthesized" "$XPON_STATUS" 2>/dev/null; then
+        echo "--> Applying Patch 14: transactional OMCI ME 332, deferred ONU-G reboot and DDMI validity tests..."
+        apply_feed_patch "./feeds/pon_userspace" "patches/14-pon-userspace-patch14-me332-reboot-lifecycle.patch"
+    fi
+
+    for marker in \
+        "apply_enhanced_security_updates_atomic" \
+        "pending_reboot: bool" \
+        "fn handle_reboot" \
+        "schedule_system_reboot" \
+        "missing_optical_channels_are_not_synthesized"; do
+        grep -R -Fq "$marker" ./feeds/pon_userspace/airoha-pon-daemons/src/src/omci ./feeds/pon_userspace/airoha-ponctl/src/src/status.rs || {
+            echo "::error::Patch 14 userspace marker missing: $marker" >&2
+            exit 1
+        }
+    done
+    ./scripts/feeds install -p pon_userspace -f
+fi
+
 # Rebase the LOID identity/wire-byte integration onto the newer pinned PON userspace.
 # These files also receive upstream active-serial, Huawei CTC and ALCL HGU changes,
 # so merge the small local behaviors by explicit, guarded transformations.
