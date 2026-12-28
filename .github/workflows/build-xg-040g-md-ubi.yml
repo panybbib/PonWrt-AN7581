@@ -1,6 +1,11 @@
 name: Build XG-040G-MD-UBI
 
 on:
+  push:
+    branches:
+      - XG-040G-MD-UBI
+    paths:
+      - 'target/linux/airoha/patches-6.18/998-*.patch'
   workflow_dispatch:
     inputs:
       编译缓存模式:
