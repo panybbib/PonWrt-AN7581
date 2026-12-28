@@ -770,6 +770,21 @@ if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/14-pon-userspace-pat
             exit 1
         }
     done
+    # The daemon runtime changed; bump its package release so cached packages cannot mask Patch 14.
+    python3 - <<'PY'
+from pathlib import Path
+
+path = Path("feeds/pon_userspace/airoha-pon-daemons/Makefile")
+source = path.read_text(encoding="utf-8")
+old_release = "PKG_RELEASE:=5"
+new_release = "PKG_RELEASE:=6"
+if source.count(old_release) == 1:
+    source = source.replace(old_release, new_release, 1)
+elif source.count(new_release) != 1:
+    raise SystemExit("::error::Unexpected airoha-pon-daemons package release")
+path.write_text(source, encoding="utf-8")
+print("[OK] Bumped airoha-pon-daemons package release to 6")
+PY
     ./scripts/feeds install -p pon_userspace -f
 fi
 
