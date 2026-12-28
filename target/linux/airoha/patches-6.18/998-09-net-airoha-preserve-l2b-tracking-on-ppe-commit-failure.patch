@@ -8,9 +8,7 @@ child subflow still needs invalidation.
 
 Track a candidate slot before programming it, since a failed commit may
 have partially reached SRAM. Report asynchronous learning failures while
-retaining the record for later cleanup. The cross-ingress fallback remains
-active when invalidation fails.
-
+retaining the record for later cleanup.
 This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 
 ---
@@ -112,31 +110,12 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 -	return 0;
 +	/* Keep the record if the write fails: SRAM may have been partly updated. */
 +	return airoha_ppe_foe_commit_entry(ppe, &hwe, hash, rx_wlan);
-@@ -1229,4 +1257,5 @@
- 	struct airoha_flow_table_entry *f;
- 	struct hlist_node *n;
- 	unsigned long now = jiffies;
-+	int err;
- 	bool dual;
-@@ -1243,6 +1272,11 @@
- 	if (dual) {
- 		hlist_for_each_entry_safe(f, n, &e->l2_flows,
- 					  l2_subflow_node)
--			airoha_ppe_foe_remove_flow(ppe, f);
-+		{
-+			err = airoha_ppe_foe_remove_flow(ppe, f);
-+			if (err)
-+				pr_warn_ratelimited("airoha: failed to evict L2B hash %u: %d\n",
-+						    f->hash, err);
-+		}
- 		if (!e->no_hw_since)
- 			e->no_hw_since = now;
 @@ -1287,4 +1321,5 @@
  	struct airoha_foe_entry *hwe;
  	bool commit_done = false;
  	struct hlist_node *n;
 +	int err;
- 	u32 index, state, ingress = airoha_ppe_foe_ingress(skb);
+ 	u32 index, state;
 @@ -1305,3 +1340,7 @@
 -		airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
 +		/* Track the slot before programming; a failed write may be partial. */
@@ -150,9 +129,9 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 @@ -1334,4 +1372,8 @@
  	e = rhashtable_lookup_fast(&ppe->l2_flows, &br,
  				   airoha_l2_flow_table_params);
--	if (e && !airoha_ppe_foe_l2_claim(ppe, e, ingress))
+-	if (e)
 -		airoha_ppe_foe_commit_subflow_entry(ppe, e, hash, rx_wlan);
-+	if (e && !airoha_ppe_foe_l2_claim(ppe, e, ingress)) {
++	if (e) {
 +		err = airoha_ppe_foe_commit_subflow_entry(ppe, e, hash, rx_wlan);
 +		if (err)
 +			pr_warn_ratelimited("airoha: failed to commit L2B subflow %u: %d\n",
@@ -176,3 +155,4 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +	}
  	rhashtable_remove_fast(&eth->flow_table, &e->node,
  			       airoha_flow_table_params);
+
