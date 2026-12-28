@@ -247,7 +247,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 diff --git a/airoha-ponctl/src/src/status.rs b/airoha-ponctl/src/src/status.rs
 --- a/airoha-ponctl/src/src/status.rs
 +++ b/airoha-ponctl/src/src/status.rs
-@@ -139,2 +139,19 @@
+@@ -139,2 +139,20 @@
 +    #[test]
 +    fn missing_optical_channels_are_not_synthesized() {
 +        let mut snapshot = Snapshot::from([(
@@ -265,6 +265,7 @@ diff --git a/airoha-ponctl/src/src/status.rs b/airoha-ponctl/src/src/status.rs
 +        assert!(!frontend.contains_key("tx_power_dbm"));
 +        assert!(!frontend.contains_key("rx_power_dbm"));
 +    }
++
      #[test]
      fn counters_keep_u64_precision() {
 diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src/omci/mod.rs
@@ -283,7 +284,8 @@ diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src
 @@ -201,4 +204,7 @@
              return Err(error);
          }
-+        if !retransmission && mib.take_pending_reboot() {
++        if !retransmission && mib.take_pending_reboot() && !reboot_scheduled {
++            reboot_scheduled = true;
 +            schedule_system_reboot();
 +        }
          let result = response.result();
