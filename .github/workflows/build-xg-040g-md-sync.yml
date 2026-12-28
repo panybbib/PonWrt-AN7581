@@ -686,7 +686,7 @@ jobs:
             tree_index=$((tree_index + 1))
             tree_dest="$SNAPSHOT_DIR/kernel-tree-$tree_index"
             mkdir -p "$tree_dest"
-            printf '%s\\n' "$kernel_root" > "$tree_dest/original-root.txt"
+            printf '%s\n' "$kernel_root" > "$tree_dest/original-root.txt"
             for rel in "${KERNEL_FILES[@]}"; do
               if [ -f "$kernel_root/$rel" ]; then
                 mkdir -p "$tree_dest/$(dirname "$rel")"
@@ -698,10 +698,10 @@ jobs:
               fi
             done
           done < <(find build_dir -type d -name 'linux-6.18.67' -print 2>/dev/null)
-          failing_patch="$(sed -n 's/^Applying \\(.*\\.patch\\) using .*/\\1/p' "$SNAPSHOT_DIR/target-linux-prepare.log" | tail -n 1)"
+          failing_patch="$(sed -n 's/^Applying \(.*\.patch\) using .*/\1/p' "$SNAPSHOT_DIR/target-linux-prepare.log" | tail -n 1)"
           if [ -n "$failing_patch" ] && [ -f "$failing_patch" ]; then
             cp "$failing_patch" "$SNAPSHOT_DIR/failing-patch.patch"
-            printf '%s\\n' "$failing_patch" > "$SNAPSHOT_DIR/failing-patch-path.txt"
+            printf '%s\n' "$failing_patch" > "$SNAPSHOT_DIR/failing-patch-path.txt"
           fi
           tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/airoha-ppe-snapshot.tar.gz" airoha-ppe-snapshot
 
