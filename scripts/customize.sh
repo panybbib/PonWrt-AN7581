@@ -764,7 +764,9 @@ if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/14-pon-userspace-pat
         "pending_reboot: bool" \
         "fn handle_reboot" \
         "schedule_system_reboot" \
-        "missing_optical_channels_are_not_synthesized"; do
+        "missing_optical_channels_are_not_synthesized" \
+        "voltage_volts" \
+        "tx_bias_ma"; do
         grep -R -Fq "$marker" ./feeds/pon_userspace/airoha-pon-daemons/src/src/omci ./feeds/pon_userspace/airoha-ponctl/src/src/status.rs || {
             echo "::error::Patch 14 userspace marker missing: $marker" >&2
             exit 1
