@@ -76,7 +76,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
                  return Response::new(request, RESULT_ATTRIBUTE_FAILED);
              }
              self.increment_mib_sync();
-@@ -933,5 +939,20 @@
+@@ -933,5 +939,28 @@
          }
          Ok(())
      }
@@ -247,10 +247,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 diff --git a/airoha-ponctl/src/src/status.rs b/airoha-ponctl/src/src/status.rs
 --- a/airoha-ponctl/src/src/status.rs
 +++ b/airoha-ponctl/src/src/status.rs
-@@ -120,6 +120,24 @@ mod tests {
-         assert_eq!(frontend["rx_power_dbm"].text(), "-27.4473");
-     }
-+
+@@ -139,2 +139,20 @@
 +    #[test]
 +    fn missing_optical_channels_are_not_synthesized() {
 +        let mut snapshot = Snapshot::from([(
@@ -268,7 +265,8 @@ diff --git a/airoha-ponctl/src/src/status.rs b/airoha-ponctl/src/src/status.rs
 +        assert!(!frontend.contains_key("tx_power_dbm"));
 +        assert!(!frontend.contains_key("rx_power_dbm"));
 +    }
- }
+     #[test]
+     fn counters_keep_u64_precision() {
 diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src/omci/mod.rs
 --- a/airoha-pon-daemons/src/src/omci/mod.rs
 +++ b/airoha-pon-daemons/src/src/omci/mod.rs
