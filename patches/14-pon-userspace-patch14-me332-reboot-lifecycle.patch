@@ -283,7 +283,7 @@ diff --git a/luci-app-pon/htdocs/luci-static/resources/view/pon/status.js b/luci
 diff --git a/luci-app-pon/po/zh_Hans/pon.po b/luci-app-pon/po/zh_Hans/pon.po
 --- a/luci-app-pon/po/zh_Hans/pon.po
 +++ b/luci-app-pon/po/zh_Hans/pon.po
-@@ -949,2 +949,8 @@
+@@ -948,2 +948,8 @@
  msgid "ALCL HGU port layout"
  msgstr "ALCL HGU 端口布局"
 +
