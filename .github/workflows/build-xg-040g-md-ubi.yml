@@ -49,11 +49,13 @@ jobs:
           ref: XG-040G-MD-UBI
 
       - name: Validate build preparation shell and embedded Python syntax
+        id: preflight
         # Assert the ccache compiler check remains a valid two-command sequence.
         run: |
           bash -n scripts/customize.sh
           bash -n scripts/zero-fuzz-patch-wrapper.sh
           bash -n scripts/test-zero-fuzz-patch-wrapper.sh
+          chmod +x scripts/zero-fuzz-patch-wrapper.sh scripts/test-zero-fuzz-patch-wrapper.sh
           bash scripts/test-zero-fuzz-patch-wrapper.sh
           python3 -m py_compile scripts/rebuild-zero-fuzz-patches.py
           python3 scripts/test-rebuild-zero-fuzz-patches.py
@@ -341,7 +343,7 @@ jobs:
 
       - name: Snapshot patched Airoha PPE source and audit strict kernel patches
         id: airoha-ppe-snapshot
-        if: always()
+        if: steps.preflight.outcome == 'success'
         run: |
           set -uo pipefail
           SNAPSHOT_DIR="$RUNNER_TEMP/airoha-ppe-snapshot"
