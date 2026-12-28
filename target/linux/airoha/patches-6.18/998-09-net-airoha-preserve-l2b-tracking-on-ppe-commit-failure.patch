@@ -8,9 +8,7 @@ child subflow still needs invalidation.
 
 Track a candidate slot before programming it, since a failed commit may
 have partially reached SRAM. Report asynchronous learning failures while
-retaining the record for later cleanup. The cross-ingress fallback remains
-active when invalidation fails.
-
+retaining the record for later cleanup.
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
@@ -130,7 +128,7 @@ active when invalidation fails.
  
  	memcpy(&hwe, hwe_p, sizeof(*hwe_p));
  	hwe.ib1 = (hwe.ib1 & mask) | (e->data.ib1 & ~mask);
-@@ -1182,9 +1206,8 @@
+@@ -1182,7 +1206,6 @@
  
  	hwe.bridge.data = e->data.bridge.data;
  commit:
@@ -140,30 +138,12 @@ active when invalidation fails.
 +	/* Keep the record if the write fails: SRAM may be partly updated. */
 +	return airoha_ppe_foe_commit_entry(ppe, &hwe, hash, rx_wlan);
  }
- 
- static u32 airoha_ppe_foe_ingress(struct sk_buff *skb)
-@@ -1225,8 +1248,13 @@
- 		time_before(now, e->ingress_stamp + AIROHA_L2_DUAL_WINDOW));
- 	if (dual) {
- 		hlist_for_each_entry_safe(f, n, &e->l2_flows,
--					  l2_subflow_node)
--			airoha_ppe_foe_remove_flow(ppe, f);
-+					  l2_subflow_node) {
-+			int err = airoha_ppe_foe_remove_flow(ppe, f);
-+
-+			if (err)
-+				pr_warn_ratelimited("airoha: failed to evict L2B hash %u: %d\n",
-+						    f->hash, err);
-+		}
- 		if (!e->no_hw_since)
- 			e->no_hw_since = now;
- 		return true;
 @@ -1253,6 +1281,7 @@
  	struct airoha_foe_entry *hwe;
  	bool commit_done = false;
  	struct hlist_node *n;
 +	int err;
- 	u32 index, state, ingress = airoha_ppe_foe_ingress(skb);
+ 	u32 index, state;
  
  	spin_lock_bh(&ppe_lock);
 @@ -1295,9 +1324,13 @@
@@ -186,9 +166,9 @@ active when invalidation fails.
  	airoha_ppe_foe_set_bridge_addrs(&br, eth_hdr(skb));
  	e = rhashtable_lookup_fast(&ppe->l2_flows, &br,
  				   airoha_l2_flow_table_params);
--	if (e && !airoha_ppe_foe_l2_claim(ppe, e, ingress))
+-	if (e)
 -		airoha_ppe_foe_commit_subflow_entry(ppe, e, hash, rx_wlan);
-+	if (e && !airoha_ppe_foe_l2_claim(ppe, e, ingress)) {
++	if (e) {
 +		err = airoha_ppe_foe_commit_subflow_entry(ppe, e, hash, rx_wlan);
 +		if (err)
 +			pr_warn_ratelimited("airoha: failed to commit L2B subflow %u: %d\n",
@@ -197,7 +177,7 @@ active when invalidation fails.
  unlock:
  	spin_unlock_bh(&ppe_lock);
  }
-@@ -1682,7 +1719,9 @@
+@@ -1682,6 +1719,8 @@
  	return 0;
  
  remove_foe_entry:
@@ -207,7 +187,6 @@ active when invalidation fails.
 +		return err;
  free_entry:
  	kfree(e);
- 
 @@ -1699,7 +1738,12 @@
  	if (!e)
  		return -ENOENT;
@@ -222,4 +201,5 @@ active when invalidation fails.
  	rhashtable_remove_fast(&eth->flow_table, &e->node,
  			       airoha_flow_table_params);
  	kfree(e);
+
 
