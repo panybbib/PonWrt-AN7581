@@ -627,9 +627,20 @@ jobs:
           # Force the same kernel prepare/patch stage used by the firmware build.
           # Keep the partially patched source tree even when one hunk fails.
           set +e
-          # Enforce exact context matching for every kernel patch. GNU patch's default fuzz=2
-          # can silently drop context lines; the strict pass must fail instead of accepting it.
-          env PATCH='patch --fuzz=0' make target/linux/prepare V=s 2>&1 | tee "$SNAPSHOT_DIR/target-linux-prepare.log"
+          # OpenWrt's patch-kernel helper invokes the "patch" executable directly;
+          # it does not honor a PATCH environment variable. Put a strict wrapper first
+          # on PATH so every kernel patch is applied with zero fuzz.
+          STRICT_PATCH_BIN="$RUNNER_TEMP/strict-patch-bin"
+          mkdir -p "$STRICT_PATCH_BIN"
+          cat > "$STRICT_PATCH_BIN/patch" <<'STRICT_PATCH'
+#!/bin/sh
+exec /usr/bin/patch --fuzz=0 "$@"
+STRICT_PATCH
+          chmod +x "$STRICT_PATCH_BIN/patch"
+          export PATH="$STRICT_PATCH_BIN:$PATH"
+          echo "Strict patch executable: $(command -v patch)"
+          patch --version | head -n 1
+          make target/linux/prepare V=s 2>&1 | tee "$SNAPSHOT_DIR/target-linux-prepare.log"
           prepare_status=${PIPESTATUS[0]}
           set -e
           printf '%s\n' "$prepare_status" > "$SNAPSHOT_DIR/prepare-exit-status.txt"
