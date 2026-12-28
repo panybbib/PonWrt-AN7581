@@ -4,7 +4,7 @@ Subject: [PATCH] net: airoha: learn the DS field from each direction at bind tim
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -7,6 +7,8 @@
+@@ -7,12 +7,15 @@
  #include <linux/airoha-eth.h>
 +#include <linux/if_pppox.h>
 +#include <linux/if_vlan.h>
