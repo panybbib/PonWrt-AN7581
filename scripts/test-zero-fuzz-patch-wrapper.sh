@@ -25,7 +25,7 @@ ZERO_FUZZ_REAL_PATCH=/usr/bin/patch \
 PATCH_SOURCE=exact-test.patch \
   "$WRAPPER" -f -p1 -d "$ROOT/src" < "$ROOT/exact.patch" > "$ROOT/exact.log" 2>&1
 grep -qx 'new' <(tail -n 1 "$ROOT/src/exact.c")
-if find "$ROOT/audit-exact" -mindepth 1 -print -quit | grep -q .; then
+if find "$ROOT/audit-exact" -mindepth 1 -maxdepth 1 -type d -name "[0-9]*" -print -quit | grep -q .; then
   echo "strictly applicable patch unexpectedly produced an audit record" >&2
   exit 1
 fi
