@@ -38,6 +38,6 @@ with tempfile.TemporaryDirectory(prefix="zero-fuzz-rebuild-test-") as td:
     module.main.__globals__["__name__"] = "__main__" if False else "rebuild_zero_fuzz"
     candidate = module.preamble((repo / patch_rel).read_bytes()) + module.build_diff(entry, source_rel)
     module.verify(entry, [source_rel], candidate)
-    assert candidate.count(b"@@") == 1
+    assert sum(line.startswith(b"@@") for line in candidate.splitlines()) == 1
     assert b"@@ -1,3 +1,3 @@" in candidate
 print("[OK] rebuild helper exact-context synthetic audit test passed")
