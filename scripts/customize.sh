@@ -782,14 +782,14 @@ for root in (Path("feeds/pon_userspace"), Path("package/feeds/pon_userspace")):
     if not path.is_file():
         raise SystemExit(f"::error::Required PON daemon package Makefile missing: {path}")
     source = path.read_text(encoding="utf-8")
-    old_release = "PKG_RELEASE:=5"
-    new_release = "PKG_RELEASE:=6"
+    old_release = "PKG_RELEASE:=6"
+    new_release = "PKG_RELEASE:=7"
     if source.count(old_release) == 1:
         source = source.replace(old_release, new_release, 1)
     elif source.count(new_release) != 1:
         raise SystemExit(f"::error::Unexpected airoha-pon-daemons package release in {path}")
     path.write_text(source, encoding="utf-8")
-    print(f"[OK] Bumped airoha-pon-daemons package release to 6: {path}")
+    print(f"[OK] Bumped airoha-pon-daemons package release to 7: {path}")
 PY
     for marker in "voltage_volts" "tx_bias_ma"; do
         grep -Fq "$marker" "$XPON_LUCI_STATUS" || {
