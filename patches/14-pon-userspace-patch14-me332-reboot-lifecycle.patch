@@ -48,6 +48,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
      onu_serial: [u8; 8],
      pending_master_session_key: Option<[u8; 16]>,
 +    pending_reboot: bool,
++    reboot_scheduled: bool,
      attribute_value_changes: Vec<AttributeValueChange>,
      enhanced_security: bool,
  }
@@ -56,6 +57,8 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
              onu_serial,
              pending_master_session_key: None,
 +            pending_reboot: false,
++            reboot_scheduled: false,
++            reboot_scheduled: false,
              attribute_value_changes: Vec::new(),
              enhanced_security: !identity.disable_enhanced_security,
          };
@@ -137,12 +140,27 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +            return Response::new(request, RESULT_DEVICE_BUSY);
 +        }
 +
++        if self.reboot_scheduled {
++            return Response::new(request, RESULT_DEVICE_BUSY);
++        }
 +        self.pending_reboot = true;
 +        Response::new(request, RESULT_SUCCESS)
 +    }
 +
 +    pub fn take_pending_reboot(&mut self) -> bool {
-+        std::mem::take(&mut self.pending_reboot)
++        if self.reboot_scheduled {
++            self.pending_reboot = false;
++            return false;
++        }
++        let pending = std::mem::take(&mut self.pending_reboot);
++        if pending {
++            self.reboot_scheduled = true;
++        }
++        pending
++    }
++
++    pub fn cancel_pending_reboot(&mut self) {
++        self.pending_reboot = false;
 +    }
 +
      pub fn take_pending_master_session_key(&mut self) -> Option<[u8; 16]> {
@@ -225,6 +243,8 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +        assert_eq!(mib.dispatch(&request).result(), Some(RESULT_SUCCESS));
 +        assert!(mib.take_pending_reboot());
 +        assert!(!mib.take_pending_reboot());
++        assert!(mib.reboot_scheduled);
++        assert_eq!(mib.dispatch(&request).result(), Some(RESULT_DEVICE_BUSY));
 +    }
 +
 +    #[test]
@@ -366,21 +386,16 @@ diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src
  use self::backend::DataPathBackend;
  use self::control::{start_server, StatusHub};
  use self::mib::{Mib, CLASS_CTC_LOID_AUTH};
-@@ -93,2 +96,3 @@
-     let mut receive_buffer = [0u8; RECEIVE_BUFFER_LEN];
-     let mut cache = VecDeque::<CachedResponse>::with_capacity(RESPONSE_CACHE_SIZE);
-+    let mut reboot_scheduled = false;
 @@ -197,4 +201,5 @@
              if line_is_down(&error) {
                  cache.clear();
-+                mib.take_pending_reboot();
++                mib.cancel_pending_reboot();
                  continue;
              }
 @@ -201,4 +206,8 @@
              return Err(error);
          }
-+        if !retransmission && mib.take_pending_reboot() && !reboot_scheduled {
-+            reboot_scheduled = true;
++        if !retransmission && mib.take_pending_reboot() {
 +            schedule_system_reboot();
 +        }
          let result = response.result();
