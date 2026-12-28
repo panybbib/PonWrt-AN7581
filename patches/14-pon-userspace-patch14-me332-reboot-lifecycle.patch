@@ -175,7 +175,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +        assert!(mib.apply_enhanced_security_updates_atomic(&updates).is_err());
 +        let security = &mib.entities[&(CLASS_ENHANCED_SECURITY_CONTROL, 0)];
 +        assert!(security.attributes[&2].table_rows.is_empty());
-+        assert_eq!(security.attributes[&3].value, [1]);
++        assert_eq!(security.attributes[&3].value.as_slice(), &[1]);
 +        assert!(security.attributes[&11].table_rows.is_empty());
 +    }
 +
