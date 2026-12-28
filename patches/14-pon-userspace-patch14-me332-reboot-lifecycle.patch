@@ -191,13 +191,13 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +        assert_eq!(mib.take_pending_master_session_key(), Some([0xa5; 16]));
 +        mib.complete_master_session_key_install(false);
 +        assert_eq!(
-+            mib.entities[&(CLASS_ENHANCED_SECURITY_CONTROL, 0)].attributes[&9].value,
-+            [4]
++            mib.entities[&(CLASS_ENHANCED_SECURITY_CONTROL, 0)].attributes[&9].value.as_slice(),
++            &[4]
 +        );
 +        mib.complete_master_session_key_install(true);
 +        assert_eq!(
-+            mib.entities[&(CLASS_ENHANCED_SECURITY_CONTROL, 0)].attributes[&9].value,
-+            [3]
++            mib.entities[&(CLASS_ENHANCED_SECURITY_CONTROL, 0)].attributes[&9].value.as_slice(),
++            &[3]
 +        );
 +    }
 +
