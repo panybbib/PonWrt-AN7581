@@ -627,21 +627,29 @@ jobs:
           # Force the same kernel prepare/patch stage used by the firmware build.
           # Keep the partially patched source tree even when one hunk fails.
           set +e
-          # OpenWrt's patch-kernel helper invokes the "patch" executable directly;
-          # it does not honor a PATCH environment variable. Put a strict wrapper first
-          # on PATH so every kernel patch is applied with zero fuzz.
+          # Run a strict pass for every kernel patch. For diagnosis only, the wrapper
+          # restores partial changes and replays a fuzzy patch so later patches can be
+          # audited in real sequence. Any strict miss fails before firmware compilation.
           STRICT_PATCH_BIN="$RUNNER_TEMP/strict-patch-bin"
-          mkdir -p "$STRICT_PATCH_BIN"
-          cat > "$STRICT_PATCH_BIN/patch" <<'STRICT_PATCH'
-          #!/bin/sh
-          exec /usr/bin/patch --fuzz=0 "$@"
-          STRICT_PATCH
-          chmod +x "$STRICT_PATCH_BIN/patch"
+          ZERO_FUZZ_AUDIT_DIR="$RUNNER_TEMP/zero-fuzz-audit"
+          rm -rf "$ZERO_FUZZ_AUDIT_DIR"
+          mkdir -p "$STRICT_PATCH_BIN" "$ZERO_FUZZ_AUDIT_DIR"
+          chmod +x "$GITHUB_WORKSPACE/scripts/zero-fuzz-patch-wrapper.sh"
+          ln -sf "$GITHUB_WORKSPACE/scripts/zero-fuzz-patch-wrapper.sh" "$STRICT_PATCH_BIN/patch"
+          export ZERO_FUZZ_AUDIT_DIR
+          export ZERO_FUZZ_REAL_PATCH=/usr/bin/patch
+          export PATCH="$STRICT_PATCH_BIN/patch"
           export PATH="$STRICT_PATCH_BIN:$PATH"
           echo "Strict patch executable: $(command -v patch)"
+          echo "PATCH=$PATCH"
           patch --version | head -n 1
           make target/linux/prepare V=s 2>&1 | tee "$SNAPSHOT_DIR/target-linux-prepare.log"
           prepare_status=${PIPESTATUS[0]}
+          if grep -q '^ZERO_FUZZ_AUDIT_MISS ' "$SNAPSHOT_DIR/target-linux-prepare.log"; then
+            echo "[FAIL] One or more kernel patches still require fuzz; preserving full audit."
+            cp -a "$ZERO_FUZZ_AUDIT_DIR" "$SNAPSHOT_DIR/zero-fuzz-audit"
+            prepare_status=86
+          fi
           set -e
           printf '%s\n' "$prepare_status" > "$SNAPSHOT_DIR/prepare-exit-status.txt"
 
