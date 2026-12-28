@@ -94,7 +94,7 @@ Subject: [PATCH] net: airoha: learn the DS field from each direction at bind tim
  static void airoha_ppe_foe_insert_entry(struct airoha_ppe *ppe,
  					struct sk_buff *skb,
  					u32 hash, bool rx_wlan,
-@@ -1251,2 +1321,4 @@
+@@ -1251,3 +1321,5 @@
  		if (!airoha_ppe_foe_compare_entry(e, hwe))
 +			continue;
 +		if (!airoha_ppe_bind_qos(e, skb))
