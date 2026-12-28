@@ -763,7 +763,9 @@ if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/14-pon-userspace-pat
     for marker in \
         "apply_enhanced_security_updates_atomic" \
         "pending_reboot: bool" \
+        "reboot_scheduled: bool" \
         "fn handle_reboot" \
+        "cancel_pending_reboot" \
         "schedule_system_reboot" \
         "missing_optical_channels_are_not_synthesized" \
         "voltage_volts" \
