@@ -62,7 +62,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 @@ -539,4 +541,8 @@
      pub fn dispatch(&mut self, request: &Request<'_>) -> Response {
 +        /* Action 0x0b is Get-All-Alarms in baseline OMCI and Reboot in extended OMCI. */
-+        if request.encoding == Encoding::Extended && request.action == ACTION_REBOOT {
++        if request.encoding == Encoding::Extended\n            && request.action == ACTION_REBOOT\n            && request.class_id == CLASS_ONU_G\n        {
 +            return self.handle_reboot(request);
 +        }
          if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && !self.enhanced_security {
@@ -82,17 +82,25 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
      }
  
 +    /*
-+     * Class 332 Set is transactional: a malformed later attribute or a failed
-+     * challenge calculation must not leave earlier table/state mutations behind.
-+     * Clone only this comparatively small MIB transaction, then commit on success.
++     * Class 332 Set is transactional. The update path only mutates the Class 332
++     * entity, pending MSK and AVC queue, so snapshot those pieces instead of
++     * cloning the complete provisioning MIB on every security Set.
 +     */
 +    fn apply_enhanced_security_updates_atomic(
 +        &mut self,
 +        updates: &[(u8, Vec<u8>, bool)],
 +    ) -> Result<(), ()> {
-+        let mut candidate = self.clone();
-+        candidate.apply_enhanced_security_updates(updates)?;
-+        *self = candidate;
++        let key = (CLASS_ENHANCED_SECURITY_CONTROL, 0);
++        let original_entity = self.entities.get(&key).cloned().ok_or(())?;
++        let original_msk = self.pending_master_session_key;
++        let original_avc_len = self.attribute_value_changes.len();
++
++        if let Err(error) = self.apply_enhanced_security_updates(updates) {
++            self.entities.insert(key, original_entity);
++            self.pending_master_session_key = original_msk;
++            self.attribute_value_changes.truncate(original_avc_len);
++            return Err(error);
++        }
 +        Ok(())
 +    }
 +
@@ -234,6 +242,31 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +        };
 +        assert_eq!(mib.dispatch(&request).result(), Some(RESULT_PARAMETER_ERROR));
 +        assert!(!mib.take_pending_reboot());
++    }
+ }
+diff --git a/airoha-ponctl/src/src/status.rs b/airoha-ponctl/src/src/status.rs
+--- a/airoha-ponctl/src/src/status.rs
++++ b/airoha-ponctl/src/src/status.rs
+@@ -120,6 +120,24 @@ mod tests {
+         assert_eq!(frontend["rx_power_dbm"].text(), "-27.4473");
+     }
++
++    #[test]
++    fn missing_optical_channels_are_not_synthesized() {
++        let mut snapshot = Snapshot::from([(
++            "frontend".into(),
++            BTreeMap::from([
++                ("calibration".into(), Value::Text("valid".into())),
++                ("tx_gate_enabled".into(), Value::Bool(false)),
++            ]),
++        )]);
++
++        convert_optics(&mut snapshot);
++        let frontend = &snapshot["frontend"];
++        assert_eq!(frontend.len(), 2);
++        assert!(!frontend.contains_key("temperature_celsius"));
++        assert!(!frontend.contains_key("tx_power_dbm"));
++        assert!(!frontend.contains_key("rx_power_dbm"));
 +    }
  }
 diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src/omci/mod.rs
