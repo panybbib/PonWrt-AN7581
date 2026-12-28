@@ -1,33 +1,23 @@
 #!/usr/bin/env python3
-"""Rebuild kernel patches using captured exact before/after source states.
-
-Every generated patch is tested with GNU patch --fuzz=0 against the exact
-captured pre-state and its output is byte-compared with the captured post-state.
-No source patch is rewritten unless every audit entry passes these checks.
-"""
+"""Rebuild kernel patches from exact before/after states captured by the strict wrapper."""
 from __future__ import annotations
-
 import argparse
 import difflib
+import re
 import shutil
 import subprocess
 import tempfile
 from collections import defaultdict
 from pathlib import Path
 
-
 def read_text(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="surrogateescape")
-
 
 def patch_relative_path(raw: str, repo_name: str) -> Path:
     raw = raw.strip()
     marker = f"/{repo_name}/{repo_name}/"
     pos = raw.find(marker)
-    if pos >= 0:
-        raw = raw[pos + len(marker):]
-    else:
-        raw = raw.lstrip("/")
+    raw = raw[pos + len(marker):] if pos >= 0 else raw.lstrip("/")
     rel = Path(raw)
     if rel.is_absolute() or ".." in rel.parts or rel.suffix != ".patch":
         raise ValueError(f"unsafe or invalid patch path in audit metadata: {raw!r}")
@@ -35,6 +25,24 @@ def patch_relative_path(raw: str, repo_name: str) -> Path:
         raise ValueError(f"refusing to rewrite patch outside target/linux/generic or airoha: {raw!r}")
     return rel
 
+def patch_sources_from_prepare_log(log_path: Path) -> list[str]:
+    """Pair each strict-miss marker with the immediately preceding quilt Applying line."""
+    if not log_path.is_file():
+        raise RuntimeError(f"prepare log needed to resolve patch-source metadata is missing: {log_path}")
+    sources: list[str] = []
+    pending: str | None = None
+    applying = re.compile(r"Applying (.+?\.patch) using plaintext:")
+    for line in read_text(log_path).splitlines():
+        match = applying.search(line)
+        if match:
+            pending = match.group(1)
+            continue
+        if "ZERO_FUZZ_AUDIT_MISS " in line:
+            if pending is None:
+                raise RuntimeError("strict-miss marker has no preceding quilt Applying line")
+            sources.append(pending)
+            pending = None
+    return sources
 
 def build_diff(entry: Path, rel: str) -> bytes:
     before, after = entry / "before" / rel, entry / "after" / rel
@@ -52,12 +60,10 @@ def build_diff(entry: Path, rel: str) -> bytes:
         difflib.unified_diff, old_lines, new_lines,
         fromfile=from_name, tofile=to_name, n=3, lineterm=b"\n"))
 
-
 def preamble(original: bytes) -> bytes:
     markers = (b"diff --git ", b"Index: ", b"--- a/", b"--- /dev/null")
     positions = [original.find(m) for m in markers if original.find(m) >= 0]
     return original[:min(positions)] if positions else b""
-
 
 def verify(entry: Path, paths: list[str], candidate: bytes) -> None:
     with tempfile.TemporaryDirectory(prefix="zero-fuzz-verify-") as td:
@@ -84,7 +90,6 @@ def verify(entry: Path, paths: list[str], candidate: bytes) -> None:
             elif actual.exists():
                 raise RuntimeError(f"generated patch should remove {rel}, but it remains: {entry}")
 
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("audit_root", type=Path)
@@ -93,19 +98,33 @@ def main() -> int:
     args = parser.parse_args()
     if not args.audit_root.is_dir():
         raise RuntimeError(f"audit directory does not exist: {args.audit_root}")
-
     groups: dict[Path, list[tuple[Path, bytes]]] = defaultdict(list)
     entries = sorted(p for p in args.audit_root.iterdir() if p.is_dir() and p.name.isdigit())
     if not entries:
         raise RuntimeError(f"no numbered audit entries found in {args.audit_root}")
-
+    failed_entries = []
     for entry in entries:
         result = read_text(entry / "result.txt") if (entry / "result.txt").is_file() else ""
-        if "strict=fail" not in result:
-            continue
+        if "strict=fail" in result:
+            failed_entries.append(entry)
+    unresolved = [entry for entry in failed_entries
+                  if not (entry / "patch-source.txt").is_file()
+                  or read_text(entry / "patch-source.txt").strip() in ("", "unknown")]
+    resolved_sources: dict[Path, str] = {}
+    if unresolved:
+        log_sources = patch_sources_from_prepare_log(args.audit_root.parent / "target-linux-prepare.log")
+        if len(log_sources) != len(failed_entries):
+            raise RuntimeError(
+                f"prepare-log mapping mismatch: {len(log_sources)} strict misses for "
+                f"{len(failed_entries)} failed audit entries")
+        resolved_sources = dict(zip(failed_entries, log_sources))
+    for entry in failed_entries:
+        result = read_text(entry / "result.txt")
         if "fallback_status=0" not in result:
             raise RuntimeError(f"fallback failed; cannot safely rebuild patch from {entry}")
-        patch_source = read_text(entry / "patch-source.txt")
+        patch_source = read_text(entry / "patch-source.txt").strip()
+        if patch_source in ("", "unknown"):
+            patch_source = resolved_sources[entry]
         patch_rel = patch_relative_path(patch_source, args.repo_name)
         patch_file = args.repo_root / patch_rel
         if not patch_file.is_file():
@@ -119,10 +138,8 @@ def main() -> int:
         candidate = preamble(patch_file.read_bytes()) + body
         verify(entry, paths, candidate)
         groups[patch_rel].append((entry, candidate))
-
     if not groups:
         raise RuntimeError("audit entries contain no strict failures to repair")
-
     updates: dict[Path, bytes] = {}
     for patch_rel, occurrences in sorted(groups.items()):
         candidates = {candidate for _, candidate in occurrences}
@@ -132,13 +149,11 @@ def main() -> int:
                 f"patch {patch_rel} has non-identical captured transformations "
                 f"across {len(occurrences)} applications: {entries_text}")
         updates[patch_rel] = candidates.pop()
-
     for patch_rel, content in updates.items():
         (args.repo_root / patch_rel).write_bytes(content)
         print(f"[ZERO-FUZZ] rebuilt {patch_rel} from {len(groups[patch_rel])} exact application(s)")
     print(f"[ZERO-FUZZ] verified and rewrote {len(updates)} patch files")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

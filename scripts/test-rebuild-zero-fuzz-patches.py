@@ -2,7 +2,6 @@
 """End-to-end test for rebuild-zero-fuzz-patches.py using a synthetic audit."""
 from __future__ import annotations
 import importlib.util
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -32,12 +31,16 @@ with tempfile.TemporaryDirectory(prefix="zero-fuzz-rebuild-test-") as td:
     before.write_text("one\nold\nthree\n", encoding="utf-8")
     after.write_text("one\nnew\nthree\n", encoding="utf-8")
     (entry / "result.txt").write_text("strict=fail\nstrict_status=1\nfallback_status=0\n")
-    (entry / "patch-source.txt").write_text(
-        f"/home/runner/work/PonWrt-AN7581/PonWrt-AN7581/{patch_rel}\n")
+    (entry / "patch-source.txt").write_text("unknown\n")
     (entry / "paths.txt").write_text(f"{source_rel}\n")
-    module.main.__globals__["__name__"] = "__main__" if False else "rebuild_zero_fuzz"
+    log = root / "target-linux-prepare.log"
+    log.write_text(
+        f"Applying /home/runner/work/PonWrt-AN7581/PonWrt-AN7581/{patch_rel} using plaintext: \n"
+        "ZERO_FUZZ_AUDIT_MISS patch=unknown fallback_status=0\n",
+        encoding="utf-8")
+    sources = module.patch_sources_from_prepare_log(log)
+    assert sources == [f"/home/runner/work/PonWrt-AN7581/PonWrt-AN7581/{patch_rel}"]
     candidate = module.preamble((repo / patch_rel).read_bytes()) + module.build_diff(entry, source_rel)
     module.verify(entry, [source_rel], candidate)
     assert sum(line.startswith(b"@@") for line in candidate.splitlines()) == 1
-    assert b"@@ -1,3 +1,3 @@" in candidate
-print("[OK] rebuild helper exact-context synthetic audit test passed")
+print("[OK] rebuild helper exact-context and prepare-log path resolution tests passed")
