@@ -1,6 +1,9 @@
 name: Build XG-040G-MD-UBI
 
 on:
+  push:
+    branches:
+      - XG-040G-MD-UBI
   workflow_dispatch:
     inputs:
       编译缓存模式:
