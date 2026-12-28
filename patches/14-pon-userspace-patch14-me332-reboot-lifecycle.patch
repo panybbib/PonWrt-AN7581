@@ -59,11 +59,10 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
              attribute_value_changes: Vec::new(),
              enhanced_security: !identity.disable_enhanced_security,
          };
-@@ -539,4 +541,12 @@
+@@ -539,4 +541,11 @@
      pub fn dispatch(&mut self, request: &Request<'_>) -> Response {
-+        /* Action 0x0b is Get-All-Alarms in baseline OMCI and Reboot in extended OMCI. */
-+        if request.encoding == Encoding::Extended
-+            && request.message_type == 0x4b
++        /* Reboot is action 0x0b for the ONU-G ME in both OMCI encodings. */
++        if request.message_type == 0x4b
 +            && request.action == ACTION_REBOOT
 +            && request.class_id == CLASS_ONU_G
 +        {
@@ -72,7 +71,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
          if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && !self.enhanced_security {
              /* The disabled class is absent from the MIB and the OMCI class table, so it is an unknown ME. */
              return Response::new(request, RESULT_UNKNOWN_ME);
-@@ -839,6 +849,6 @@
+@@ -839,6 +848,6 @@
  
          if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && request.entity_id == 0 {
 -            if self.apply_enhanced_security_updates(&updates).is_err() {
@@ -80,7 +79,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
                  return Response::new(request, RESULT_ATTRIBUTE_FAILED);
              }
              self.increment_mib_sync();
-@@ -933,5 +943,28 @@
+@@ -933,5 +942,28 @@
          }
          Ok(())
      }
@@ -109,7 +108,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +    }
 +
      fn enhanced_security_step1(&mut self) -> Result<(), ()> {
-@@ -1054,6 +1087,32 @@
+@@ -1054,6 +1086,37 @@
          self.queue_avc(9, vec![state]);
      }
  
@@ -117,7 +116,14 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +        if request.class_id != CLASS_ONU_G || request.entity_id != 0 {
 +            return self.entity_error(request);
 +        }
-+        if request.payload.len() > 1 {
++        let valid_payload = match request.encoding {
++            Encoding::Extended => request.payload.len() <= 1,
++            Encoding::Baseline => {
++                request.payload.len() == 32
++                    && request.payload[1..].iter().all(|byte| *byte == 0)
++            }
++        };
++        if !valid_payload {
 +            return Response::new(request, RESULT_PARAMETER_ERROR);
 +        }
 +
@@ -142,7 +148,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
      pub fn take_pending_master_session_key(&mut self) -> Option<[u8; 16]> {
          self.pending_master_session_key.take()
      }
-@@ -1140,6 +1199,7 @@
+@@ -1140,6 +1203,7 @@
          self.table_snapshot = None;
          self.upload_snapshot.clear();
          self.pending_master_session_key = None;
@@ -150,7 +156,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
          self.attribute_value_changes.clear();
          Response::new(request, 0)
      }
-@@ -1672,6 +1732,7 @@
+@@ -1672,6 +1736,7 @@
              upload_snapshot: Vec::new(),
              onu_serial: [0; 8],
              pending_master_session_key: None,
@@ -158,7 +164,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
              attribute_value_changes: Vec::new(),
              enhanced_security: true,
          }
-@@ -2223,1 +2284,89 @@
+@@ -2223,1 +2288,117 @@
 +    #[test]
 +    fn enhanced_security_set_rolls_back_all_mutations_on_late_error() {
 +        let mut mib = Mib::from_identity(&IdentityConfig::default());
@@ -218,6 +224,35 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +        };
 +        assert_eq!(mib.dispatch(&request).result(), Some(RESULT_SUCCESS));
 +        assert!(mib.take_pending_reboot());
++        assert!(!mib.take_pending_reboot());
++    }
++
++    #[test]
++    fn baseline_onu_g_reboot_validates_zero_padding() {
++        let mut mib = Mib::from_identity(&IdentityConfig::default());
++        let payload = [0u8; 32];
++        let request = Request {
++            encoding: Encoding::Baseline,
++            tci: 3,
++            message_type: 0x4b,
++            action: ACTION_REBOOT,
++            class_id: CLASS_ONU_G,
++            entity_id: 0,
++            attribute_mask: 0,
++            payload: &payload,
++            content: &payload[2..],
++        };
++        assert_eq!(mib.dispatch(&request).result(), Some(RESULT_SUCCESS));
++        assert!(mib.take_pending_reboot());
++
++        let mut invalid_payload = [0u8; 32];
++        invalid_payload[1] = 1;
++        let invalid = Request {
++            payload: &invalid_payload,
++            content: &invalid_payload[2..],
++            ..request
++        };
++        assert_eq!(mib.dispatch(&invalid).result(), Some(RESULT_PARAMETER_ERROR));
 +        assert!(!mib.take_pending_reboot());
 +    }
 +
