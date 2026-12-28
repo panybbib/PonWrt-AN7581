@@ -128,9 +128,7 @@ retaining the record for later cleanup.
  
  	memcpy(&hwe, hwe_p, sizeof(*hwe_p));
  	hwe.ib1 = (hwe.ib1 & mask) | (e->data.ib1 & ~mask);
-@@ -1182,7 +1206,6 @@
- 
- 	hwe.bridge.data = e->data.bridge.data;
+@@ -1183,5 +1207,4 @@
  commit:
 -	airoha_ppe_foe_commit_entry(ppe, &hwe, hash, rx_wlan);
 -
@@ -177,9 +175,7 @@ retaining the record for later cleanup.
  unlock:
  	spin_unlock_bh(&ppe_lock);
  }
-@@ -1682,6 +1719,8 @@
- 	return 0;
- 
+@@ -1615,4 +1652,6 @@
  remove_foe_entry:
 -	airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
 +	err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
