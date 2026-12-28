@@ -105,7 +105,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +    }
 +
      fn enhanced_security_step1(&mut self) -> Result<(), ()> {
-@@ -1054,6 +1075,32 @@
+@@ -1054,6 +1083,32 @@
          self.queue_avc(9, vec![state]);
      }
  
@@ -138,7 +138,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
      pub fn take_pending_master_session_key(&mut self) -> Option<[u8; 16]> {
          self.pending_master_session_key.take()
      }
-@@ -1140,6 +1187,7 @@
+@@ -1140,6 +1195,7 @@
          self.table_snapshot = None;
          self.upload_snapshot.clear();
          self.pending_master_session_key = None;
@@ -146,7 +146,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
          self.attribute_value_changes.clear();
          Response::new(request, 0)
      }
-@@ -1672,6 +1720,7 @@
+@@ -1672,6 +1728,7 @@
              upload_snapshot: Vec::new(),
              onu_serial: [0; 8],
              pending_master_session_key: None,
@@ -154,7 +154,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
              attribute_value_changes: Vec::new(),
              enhanced_security: true,
          }
-@@ -2222,1 +2271,89 @@
+@@ -2222,1 +2279,89 @@
 +    #[test]
 +    fn enhanced_security_set_rolls_back_all_mutations_on_late_error() {
 +        let mut mib = Mib::from_identity(&IdentityConfig::default());
@@ -291,7 +291,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src
 +                mib.take_pending_reboot();
                  continue;
              }
-@@ -201,4 +206,7 @@
+@@ -201,4 +206,8 @@
              return Err(error);
          }
 +        if !retransmission && mib.take_pending_reboot() && !reboot_scheduled {
@@ -300,7 +300,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src
 +        }
          let result = response.result();
          status.record_tx(&request, result, retransmission);
-@@ -223,2 +231,14 @@
+@@ -223,2 +232,14 @@
      }
  }
 +
