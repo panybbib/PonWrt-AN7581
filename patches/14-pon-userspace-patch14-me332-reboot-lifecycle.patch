@@ -273,7 +273,7 @@ diff --git a/airoha-ponctl/src/src/status.rs b/airoha-ponctl/src/src/status.rs
          assert_eq!(frontend["rx_power_dbm"].text(), "-27.45");
          assert!(!frontend.contains_key("tx_power_8472"));
      }
-@@@ -139,2 +143,20 @@
+@@ -139,2 +143,20 @@
 +    #[test]
 +    fn missing_optical_channels_are_not_synthesized() {
 +        let mut snapshot = Snapshot::from([(
