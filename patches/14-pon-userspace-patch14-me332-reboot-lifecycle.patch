@@ -27,7 +27,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/protocol.rs b/airoha-pon-daemons/sr
 diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src/omci/mib.rs
 --- a/airoha-pon-daemons/src/src/omci/mib.rs
 +++ b/airoha-pon-daemons/src/src/omci/mib.rs
-@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
+@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
  
  use super::config::{fixed_width, IdentityConfig};
  use super::protocol::{
