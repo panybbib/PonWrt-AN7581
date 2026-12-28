@@ -1,11 +1,10 @@
 From: pbs05 <27010143+pbs05@users.noreply.github.com>
 Subject: [PATCH] net: airoha: learn the DS field from each direction at bind time
 
+---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -5,8 +5,17 @@
-  */
- 
+@@ -7,6 +7,8 @@
  #include <linux/airoha-eth.h>
 +#include <linux/if_pppox.h>
 +#include <linux/if_vlan.h>
@@ -13,18 +12,18 @@ Subject: [PATCH] net: airoha: learn the DS field from each direction at bind tim
  #include <linux/ipv6.h>
  #include <linux/of_platform.h>
  #include <linux/platform_device.h>
-+#include <linux/ppp_defs.h>
  #include <linux/rhashtable.h>
-+#include <linux/tcp.h>
-+#include <net/ip.h>
-+#include <net/ipv6.h>
-+#include <net/dst_metadata.h>
-+#include <net/pkt_cls.h>
-+#include <net/route.h>
++#include <linux/ppp_defs.h>
+ #include <linux/tcp.h>
+ #include <net/ip.h>
+ #include <net/ipv6.h>
+ #include <net/dst_metadata.h>
+ #include <net/pkt_cls.h>
+ #include <net/route.h>
 @@ -1201,6 +1204,73 @@
  static bool airoha_ppe_fin_data_skb(struct sk_buff *skb,
  				    const struct airoha_foe_entry *hwe);
- 
+
 +/* Each direction reaches the PPE bind threshold on its own RX packet.
 + * Ethernet RX has pulled the MAC header, while WED still includes it.
 + */
@@ -95,9 +94,7 @@ Subject: [PATCH] net: airoha: learn the DS field from each direction at bind tim
  static void airoha_ppe_foe_insert_entry(struct airoha_ppe *ppe,
  					struct sk_buff *skb,
  					u32 hash, bool rx_wlan,
-@@ -1251,7 +1321,9 @@
- 				    AIROHA_FOE_IB1_BIND_PACKET_TYPE))
- 			continue;
+@@ -1251,2 +1321,4 @@
  		if (!airoha_ppe_foe_compare_entry(e, hwe))
 +			continue;
 +		if (!airoha_ppe_bind_qos(e, skb))
