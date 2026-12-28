@@ -108,7 +108,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +    }
 +
      fn enhanced_security_step1(&mut self) -> Result<(), ()> {
-@@ -1054,6 +1086,37 @@
+@@ -1054,6 +1086,39 @@
          self.queue_avc(9, vec![state]);
      }
  
@@ -148,7 +148,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
      pub fn take_pending_master_session_key(&mut self) -> Option<[u8; 16]> {
          self.pending_master_session_key.take()
      }
-@@ -1140,6 +1203,7 @@
+@@ -1140,6 +1205,7 @@
          self.table_snapshot = None;
          self.upload_snapshot.clear();
          self.pending_master_session_key = None;
@@ -156,7 +156,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
          self.attribute_value_changes.clear();
          Response::new(request, 0)
      }
-@@ -1672,6 +1736,7 @@
+@@ -1672,6 +1738,7 @@
              upload_snapshot: Vec::new(),
              onu_serial: [0; 8],
              pending_master_session_key: None,
@@ -164,7 +164,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
              attribute_value_changes: Vec::new(),
              enhanced_security: true,
          }
-@@ -2223,1 +2288,117 @@
+@@ -2223,1 +2290,118 @@
 +    #[test]
 +    fn enhanced_security_set_rolls_back_all_mutations_on_late_error() {
 +        let mut mib = Mib::from_identity(&IdentityConfig::default());
