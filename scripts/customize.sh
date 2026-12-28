@@ -774,16 +774,19 @@ if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/14-pon-userspace-pat
     python3 - <<'PY'
 from pathlib import Path
 
-path = Path("feeds/pon_userspace/airoha-pon-daemons/Makefile")
-source = path.read_text(encoding="utf-8")
-old_release = "PKG_RELEASE:=5"
-new_release = "PKG_RELEASE:=6"
-if source.count(old_release) == 1:
-    source = source.replace(old_release, new_release, 1)
-elif source.count(new_release) != 1:
-    raise SystemExit("::error::Unexpected airoha-pon-daemons package release")
-path.write_text(source, encoding="utf-8")
-print("[OK] Bumped airoha-pon-daemons package release to 6")
+for root in (Path("feeds/pon_userspace"), Path("package/feeds/pon_userspace")):
+    path = root / "airoha-pon-daemons/Makefile"
+    if not path.is_file():
+        raise SystemExit(f"::error::Required PON daemon package Makefile missing: {path}")
+    source = path.read_text(encoding="utf-8")
+    old_release = "PKG_RELEASE:=5"
+    new_release = "PKG_RELEASE:=6"
+    if source.count(old_release) == 1:
+        source = source.replace(old_release, new_release, 1)
+    elif source.count(new_release) != 1:
+        raise SystemExit(f"::error::Unexpected airoha-pon-daemons package release in {path}")
+    path.write_text(source, encoding="utf-8")
+    print(f"[OK] Bumped airoha-pon-daemons package release to 6: {path}")
 PY
     ./scripts/feeds install -p pon_userspace -f
 fi
