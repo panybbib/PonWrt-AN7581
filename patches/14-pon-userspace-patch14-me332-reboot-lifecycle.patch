@@ -59,10 +59,14 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
              attribute_value_changes: Vec::new(),
              enhanced_security: !identity.disable_enhanced_security,
          };
-@@ -539,4 +541,8 @@
+@@ -539,4 +541,12 @@
      pub fn dispatch(&mut self, request: &Request<'_>) -> Response {
 +        /* Action 0x0b is Get-All-Alarms in baseline OMCI and Reboot in extended OMCI. */
-+        if request.encoding == Encoding::Extended\n            && request.action == ACTION_REBOOT\n            && request.class_id == CLASS_ONU_G\n        {
++        if request.encoding == Encoding::Extended
++            && request.message_type == 0x4b
++            && request.action == ACTION_REBOOT
++            && request.class_id == CLASS_ONU_G
++        {
 +            return self.handle_reboot(request);
 +        }
          if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && !self.enhanced_security {
@@ -154,7 +158,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
              attribute_value_changes: Vec::new(),
              enhanced_security: true,
          }
-@@ -2223,1 +2280,89 @@
+@@ -2223,1 +2284,89 @@
 +    #[test]
 +    fn enhanced_security_set_rolls_back_all_mutations_on_late_error() {
 +        let mut mib = Mib::from_identity(&IdentityConfig::default());
