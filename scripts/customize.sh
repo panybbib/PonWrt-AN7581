@@ -751,6 +751,7 @@ if [ -d "./feeds/pon_userspace" ] && [ -f "$TOP_DIR/patches/14-pon-userspace-pat
     XPON_MIB="./feeds/pon_userspace/airoha-pon-daemons/src/src/omci/mib.rs"
     XPON_OMCI="./feeds/pon_userspace/airoha-pon-daemons/src/src/omci/mod.rs"
     XPON_STATUS="./feeds/pon_userspace/airoha-ponctl/src/src/status.rs"
+    XPON_LUCI_STATUS="./feeds/pon_userspace/luci-app-pon/htdocs/luci-static/resources/view/pon/status.js"
 
     if ! grep -Fq "apply_enhanced_security_updates_atomic" "$XPON_MIB" 2>/dev/null \
         || ! grep -Fq "schedule_system_reboot" "$XPON_OMCI" 2>/dev/null \
@@ -790,6 +791,12 @@ for root in (Path("feeds/pon_userspace"), Path("package/feeds/pon_userspace")):
     path.write_text(source, encoding="utf-8")
     print(f"[OK] Bumped airoha-pon-daemons package release to 6: {path}")
 PY
+    for marker in "voltage_volts" "tx_bias_ma"; do
+        grep -Fq "$marker" "$XPON_LUCI_STATUS" || {
+            echo "::error::Patch 14 LuCI optical diagnostic field missing: $marker" >&2
+            exit 1
+        }
+    done
     ./scripts/feeds install -p pon_userspace -f
 fi
 
