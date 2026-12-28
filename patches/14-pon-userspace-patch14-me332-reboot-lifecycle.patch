@@ -72,7 +72,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
          if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && !self.enhanced_security {
              /* The disabled class is absent from the MIB and the OMCI class table, so it is an unknown ME. */
              return Response::new(request, RESULT_UNKNOWN_ME);
-@@ -839,6 +845,6 @@
+@@ -839,6 +849,6 @@
  
          if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && request.entity_id == 0 {
 -            if self.apply_enhanced_security_updates(&updates).is_err() {
@@ -80,7 +80,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
                  return Response::new(request, RESULT_ATTRIBUTE_FAILED);
              }
              self.increment_mib_sync();
-@@ -933,5 +939,28 @@
+@@ -933,5 +943,28 @@
          }
          Ok(())
      }
@@ -109,7 +109,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +    }
 +
      fn enhanced_security_step1(&mut self) -> Result<(), ()> {
-@@ -1054,6 +1083,32 @@
+@@ -1054,6 +1087,32 @@
          self.queue_avc(9, vec![state]);
      }
  
@@ -142,7 +142,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
      pub fn take_pending_master_session_key(&mut self) -> Option<[u8; 16]> {
          self.pending_master_session_key.take()
      }
-@@ -1140,6 +1195,7 @@
+@@ -1140,6 +1199,7 @@
          self.table_snapshot = None;
          self.upload_snapshot.clear();
          self.pending_master_session_key = None;
@@ -150,7 +150,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
          self.attribute_value_changes.clear();
          Response::new(request, 0)
      }
-@@ -1672,6 +1728,7 @@
+@@ -1672,6 +1732,7 @@
              upload_snapshot: Vec::new(),
              onu_serial: [0; 8],
              pending_master_session_key: None,
