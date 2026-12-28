@@ -1,0 +1,276 @@
+From: PonWrt contributors
+Subject: [PATCH] pon-userspace: make ME332 atomic and implement ONU-G reboot lifecycle
+
+Pin this patch to openwrt-pon-userspace c5c145a5dd551d78ae6384627b3257d3809ffdff.
+Keep the userspace changes separate from the Airoha kernel patch series.
+
+---
+diff --git a/airoha-pon-daemons/src/src/omci/protocol.rs b/airoha-pon-daemons/src/src/omci/protocol.rs
+--- a/airoha-pon-daemons/src/src/omci/protocol.rs
++++ b/airoha-pon-daemons/src/src/omci/protocol.rs
+@@ -18,6 +18,7 @@ pub const RESULT_SUCCESS: u8 = 0x00;
+ pub const RESULT_COMMAND_NOT_SUPPORTED: u8 = 0x02;
+ pub const RESULT_PARAMETER_ERROR: u8 = 0x03;
+ pub const RESULT_UNKNOWN_ME: u8 = 0x04;
+ pub const RESULT_UNKNOWN_INSTANCE: u8 = 0x05;
++pub const RESULT_DEVICE_BUSY: u8 = 0x06;
+ pub const RESULT_INSTANCE_EXISTS: u8 = 0x07;
+ pub const RESULT_ATTRIBUTE_FAILED: u8 = 0x09;
+ 
+@@ -27,6 +28,7 @@ pub const ACTION_SET: u8 = 0x08;
+ pub const ACTION_GET: u8 = 0x09;
+ pub const ACTION_GET_ALL_ALARMS: u8 = 0x0b;
++pub const ACTION_REBOOT: u8 = 0x0b;
+ pub const ACTION_GET_ALL_ALARMS_NEXT: u8 = 0x0c;
+ pub const ACTION_MIB_UPLOAD: u8 = 0x0d;
+ pub const ACTION_MIB_UPLOAD_NEXT: u8 = 0x0e;
+diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src/omci/mib.rs
+--- a/airoha-pon-daemons/src/src/omci/mib.rs
++++ b/airoha-pon-daemons/src/src/omci/mib.rs
+@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
+ 
+ use super::config::{fixed_width, IdentityConfig};
+ use super::protocol::{
+-    attribute_bit, Request, Response, ACTION_CREATE, ACTION_DELETE, ACTION_GET,
++    attribute_bit, Encoding, Request, Response, ACTION_CREATE, ACTION_DELETE, ACTION_GET,
+     ACTION_GET_ALL_ALARMS, ACTION_GET_ALL_ALARMS_NEXT, ACTION_GET_CURRENT_DATA, ACTION_GET_NEXT,
+-    ACTION_MIB_RESET, ACTION_MIB_UPLOAD, ACTION_MIB_UPLOAD_NEXT, ACTION_SET, ACTION_SET_TABLE,
++    ACTION_MIB_RESET, ACTION_MIB_UPLOAD, ACTION_MIB_UPLOAD_NEXT, ACTION_REBOOT, ACTION_SET, ACTION_SET_TABLE,
+     ACTION_SYNCHRONIZE_TIME, RESULT_ATTRIBUTE_FAILED, RESULT_COMMAND_NOT_SUPPORTED,
+-    RESULT_INSTANCE_EXISTS, RESULT_PARAMETER_ERROR, RESULT_SUCCESS, RESULT_UNKNOWN_INSTANCE,
+-    RESULT_UNKNOWN_ME,
++    RESULT_DEVICE_BUSY, RESULT_INSTANCE_EXISTS, RESULT_PARAMETER_ERROR, RESULT_SUCCESS,
++    RESULT_UNKNOWN_INSTANCE, RESULT_UNKNOWN_ME,
+ };
+@@ -232,6 +233,7 @@ pub struct Mib {
+     table_snapshot: Option<TableSnapshot>,
+     upload_snapshot: Vec<UploadRecord>,
+     onu_serial: [u8; 8],
+     pending_master_session_key: Option<[u8; 16]>,
++    pending_reboot: bool,
+     attribute_value_changes: Vec<AttributeValueChange>,
+     enhanced_security: bool,
+ }
+@@ -268,6 +270,7 @@ impl Mib {
+             upload_snapshot: Vec::new(),
+             onu_serial,
+             pending_master_session_key: None,
++            pending_reboot: false,
+             attribute_value_changes: Vec::new(),
+             enhanced_security: !identity.disable_enhanced_security,
+         };
+@@ -622,6 +625,10 @@ impl Mib {
+ 
+ impl Mib {
+     pub fn dispatch(&mut self, request: &Request<'_>) -> Response {
++        /* Action 0x0b is Get-All-Alarms in baseline OMCI and Reboot in extended OMCI. */
++        if request.encoding == Encoding::Extended && request.action == ACTION_REBOOT {
++            return self.handle_reboot(request);
++        }
+         if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && !self.enhanced_security {
+             /* The disabled class is absent from the MIB and the OMCI class table, so it is an unknown ME. */
+             return Response::new(request, RESULT_UNKNOWN_ME);
+@@ -3420,7 +3427,7 @@ impl Mib {
+ 
+         if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && request.entity_id == 0 {
+-            if self.apply_enhanced_security_updates(&updates).is_err() {
++            if self.apply_enhanced_security_updates_atomic(&updates).is_err() {
+                 return Response::new(request, RESULT_ATTRIBUTE_FAILED);
+             }
+             self.increment_mib_sync();
+@@ -3498,6 +3505,17 @@ impl Mib {
+         }
+         Ok(())
+     }
+ 
++    /*
++     * Class 332 Set is transactional: a malformed later attribute or a failed
++     * challenge calculation must not leave earlier table/state mutations behind.
++     * Clone only this comparatively small MIB transaction, then commit on success.
++     */
++    fn apply_enhanced_security_updates_atomic(
++        &mut self,
++        updates: &[(u8, Vec<u8>, bool)],
++    ) -> Result<(), ()> {
++        let mut candidate = self.clone();
++        candidate.apply_enhanced_security_updates(updates)?;
++        *self = candidate;
++        Ok(())
++    }
++
+     fn enhanced_security_step1(&mut self) -> Result<(), ()> {
+@@ -1048,6 +1066,28 @@ impl Mib {
+         self.queue_avc(9, vec![state]);
+     }
+ 
++    fn handle_reboot(&mut self, request: &Request<'_>) -> Response {
++        if request.class_id != CLASS_ONU_G || request.entity_id != 0 {
++            return self.entity_error(request);
++        }
++        if request.payload.len() > 1 {
++            return Response::new(request, RESULT_PARAMETER_ERROR);
++        }
++
++        /* G.988 Reboot flags: 00 unconditional, 01 no POTS calls, 10 no emergency call. */
++        let flags = request.payload.first().copied().unwrap_or(0);
++        if flags & !0x03 != 0 || flags == 0x03 {
++            return Response::new(request, RESULT_PARAMETER_ERROR);
++        }
++        /* Call-state telemetry is not available; never claim a conditional reboot is safe. */
++        if flags != 0 {
++            return Response::new(request, RESULT_DEVICE_BUSY);
++        }
++
++        self.pending_reboot = true;
++        Response::new(request, RESULT_SUCCESS)
++    }
++
++    pub fn take_pending_reboot(&mut self) -> bool {
++        std::mem::take(&mut self.pending_reboot)
++    }
++
+     pub fn take_pending_master_session_key(&mut self) -> Option<[u8; 16]> {
+         self.pending_master_session_key.take()
+     }
+@@ -1142,6 +1182,7 @@ impl Mib {
+         self.table_snapshot = None;
+         self.upload_snapshot.clear();
+         self.pending_master_session_key = None;
++        self.pending_reboot = false;
+         self.attribute_value_changes.clear();
+         Response::new(request, 0)
+     }
+@@ -1668,6 +1709,7 @@ mod tests {
+             upload_snapshot: Vec::new(),
+             onu_serial: [0; 8],
+             pending_master_session_key: None,
++            pending_reboot: false,
+             attribute_value_changes: Vec::new(),
+             enhanced_security: true,
+         }
+@@ -2340,4 +2382,85 @@ mod tests {
++    #[test]
++    fn enhanced_security_set_rolls_back_all_mutations_on_late_error() {
++        let mut mib = Mib::from_identity(&IdentityConfig::default());
++        let security = mib
++            .entities
++            .get_mut(&(CLASS_ENHANCED_SECURITY_CONTROL, 0))
++            .unwrap();
++        security.attributes.get_mut(&3).unwrap().value[0] = 1;
++
++        let mut invalid_broadcast_row = vec![0; 18];
++        invalid_broadcast_row[0] = 3; // Reserved row operation; processed after the challenge row.
++        invalid_broadcast_row[1] = 1;
++        let updates = vec![
++            (2, vec![0x5a; 17], true),
++            (11, invalid_broadcast_row, true),
++        ];
++
++        assert!(mib.apply_enhanced_security_updates_atomic(&updates).is_err());
++        let security = &mib.entities[&(CLASS_ENHANCED_SECURITY_CONTROL, 0)];
++        assert!(security.attributes[&2].table_rows.is_empty());
++        assert_eq!(security.attributes[&3].value, [1]);
++        assert!(security.attributes[&11].table_rows.is_empty());
++    }
++
++    #[test]
++    fn enhanced_security_key_install_result_has_explicit_states() {
++        let mut mib = Mib::from_identity(&IdentityConfig::default());
++        mib.set_enhanced_authentication_state(1);
++        mib.pending_master_session_key = Some([0xa5; 16]);
++        assert_eq!(mib.take_pending_master_session_key(), Some([0xa5; 16]));
++        mib.complete_master_session_key_install(false);
++        assert_eq!(
++            mib.entities[&(CLASS_ENHANCED_SECURITY_CONTROL, 0)].attributes[&9].value,
++            [4]
++        );
++        mib.complete_master_session_key_install(true);
++        assert_eq!(
++            mib.entities[&(CLASS_ENHANCED_SECURITY_CONTROL, 0)].attributes[&9].value,
++            [3]
++        );
++    }
++
++    #[test]
++    fn extended_onu_g_reboot_is_deferred_until_response_delivery() {
++        let mut mib = Mib::from_identity(&IdentityConfig::default());
++        let unconditional = [0u8];
++        let request = Request {
++            encoding: Encoding::Extended,
++            tci: 1,
++            message_type: 0x4b,
++            action: ACTION_REBOOT,
++            class_id: CLASS_ONU_G,
++            entity_id: 0,
++            attribute_mask: 0,
++            payload: &unconditional,
++            content: &[],
++        };
++        assert_eq!(mib.dispatch(&request).result(), Some(RESULT_SUCCESS));
++        assert!(mib.take_pending_reboot());
++        assert!(!mib.take_pending_reboot());
++    }
++
++    #[test]
++    fn conditional_and_reserved_reboot_flags_are_not_executed() {
++        let mut mib = Mib::from_identity(&IdentityConfig::default());
++        let conditional = [1u8];
++        let request = Request {
++            encoding: Encoding::Extended,
++            tci: 2,
++            message_type: 0x4b,
++            action: ACTION_REBOOT,
++            class_id: CLASS_ONU_G,
++            entity_id: 0,
++            attribute_mask: 0,
++            payload: &conditional,
++            content: &[],
++        };
++        assert_eq!(mib.dispatch(&request).result(), Some(RESULT_DEVICE_BUSY));
++        assert!(!mib.take_pending_reboot());
++
++        let reserved = [0x80u8];
++        let request = Request {
++            payload: &reserved,
++            ..request
++        };
++        assert_eq!(mib.dispatch(&request).result(), Some(RESULT_PARAMETER_ERROR));
++        assert!(!mib.take_pending_reboot());
++    }
+ }
+diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src/omci/mod.rs
+--- a/airoha-pon-daemons/src/src/omci/mod.rs
++++ b/airoha-pon-daemons/src/src/omci/mod.rs
+@@ -7,6 +7,8 @@ use std::collections::VecDeque;
+ use std::io;
+ use std::path::Path;
+ 
++use std::process::Command;
++use std::time::Duration;
++
+ use self::backend::DataPathBackend;
+ use self::control::{start_server, StatusHub};
+ use self::mib::{Mib, CLASS_CTC_LOID_AUTH};
+@@ -198,6 +200,9 @@
+             return Err(error);
+         }
++        if !retransmission && mib.take_pending_reboot() {
++            schedule_system_reboot();
++        }
+         let result = response.result();
+         status.record_tx(&request, result, retransmission);
+@@ -220,3 +225,20 @@
+     }
+ }
++
++fn schedule_system_reboot() {
++    /* Let the OLT receive the successful OMCI response before stopping the ONU. */
++    std::thread::spawn(|| {
++        std::thread::sleep(Duration::from_millis(750));
++        match Command::new("/sbin/reboot").status() {
++            Ok(status) if status.success() => {}
++            Ok(status) => eprintln!("OMCI ONU reboot command exited with {status}"),
++            Err(error) => eprintln!("OMCI ONU reboot command failed: {error}"),
++        }
++    });
++}
