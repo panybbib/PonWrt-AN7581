@@ -633,9 +633,9 @@ jobs:
           STRICT_PATCH_BIN="$RUNNER_TEMP/strict-patch-bin"
           mkdir -p "$STRICT_PATCH_BIN"
           cat > "$STRICT_PATCH_BIN/patch" <<'STRICT_PATCH'
-#!/bin/sh
-exec /usr/bin/patch --fuzz=0 "$@"
-STRICT_PATCH
+          #!/bin/sh
+          exec /usr/bin/patch --fuzz=0 "$@"
+          STRICT_PATCH
           chmod +x "$STRICT_PATCH_BIN/patch"
           export PATH="$STRICT_PATCH_BIN:$PATH"
           echo "Strict patch executable: $(command -v patch)"
