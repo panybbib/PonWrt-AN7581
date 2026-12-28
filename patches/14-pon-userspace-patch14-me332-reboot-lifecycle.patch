@@ -269,16 +269,6 @@ diff --git a/airoha-ponctl/src/src/status.rs b/airoha-ponctl/src/src/status.rs
      #[test]
      fn counters_keep_u64_precision() {
 diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src/omci/mod.rs
-@@ -93,2 +93,3 @@
-     let mut receive_buffer = [0u8; RECEIVE_BUFFER_LEN];
-     let mut cache = VecDeque::<CachedResponse>::with_capacity(RESPONSE_CACHE_SIZE);
-+    let mut reboot_scheduled = false;
-@@ -197,4 +198,5 @@
-             if line_is_down(&error) {
-                 cache.clear();
-+                mib.take_pending_reboot();
-                 continue;
-             }
 --- a/airoha-pon-daemons/src/src/omci/mod.rs
 +++ b/airoha-pon-daemons/src/src/omci/mod.rs
 @@ -20,6 +20,9 @@ use std::collections::VecDeque;
@@ -291,7 +281,17 @@ diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src
  use self::backend::DataPathBackend;
  use self::control::{start_server, StatusHub};
  use self::mib::{Mib, CLASS_CTC_LOID_AUTH};
-@@ -201,4 +204,7 @@
+@@ -93,2 +96,3 @@
+     let mut receive_buffer = [0u8; RECEIVE_BUFFER_LEN];
+     let mut cache = VecDeque::<CachedResponse>::with_capacity(RESPONSE_CACHE_SIZE);
++    let mut reboot_scheduled = false;
+@@ -197,4 +201,5 @@
+             if line_is_down(&error) {
+                 cache.clear();
++                mib.take_pending_reboot();
+                 continue;
+             }
+@@ -201,4 +206,7 @@
              return Err(error);
          }
 +        if !retransmission && mib.take_pending_reboot() && !reboot_scheduled {
@@ -300,7 +300,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src
 +        }
          let result = response.result();
          status.record_tx(&request, result, retransmission);
-@@ -223,2 +229,14 @@
+@@ -223,2 +231,14 @@
      }
  }
 +
