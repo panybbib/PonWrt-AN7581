@@ -10,9 +10,7 @@ and refresh UPDMEM for custom WAN VLAN/PPPoE source MAC addresses.
 
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -459,14 +459,58 @@
- 	rcu_read_unlock();
- 
+@@ -464,12 +464,56 @@
  	return slave_dev;
  }
  
@@ -70,7 +68,7 @@ and refresh UPDMEM for custom WAN VLAN/PPPoE source MAC addresses.
  {
  	u32 qdata = FIELD_PREP(AIROHA_FOE_SHAPER_ID, 0x7f), ports_pad, val;
  	struct net_device *slave_dev;
-@@ -602,7 +646,24 @@
+@@ -576,7 +620,24 @@
  				/* PON NBOQ and QDMA CHAN both carry T-CONT or LLID. */
  				val |= FIELD_PREP(AIROHA_FOE_IB2_NBQ, channel);
  
@@ -96,7 +94,7 @@ and refresh UPDMEM for custom WAN VLAN/PPPoE source MAC addresses.
  		}
  	}
  	if (slave_dev)
-@@ -1434,7 +1495,8 @@
+@@ -1431,7 +1492,8 @@
  
  	err = airoha_ppe_foe_entry_prepare(eth, &hwe, odev, offload_type,
  					   &data, l4proto, dsfield,

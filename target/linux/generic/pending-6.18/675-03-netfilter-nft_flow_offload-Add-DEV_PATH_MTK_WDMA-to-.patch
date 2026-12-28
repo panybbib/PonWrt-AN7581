@@ -18,22 +18,22 @@ Signed-off-by: Bohdan Chubuk <chbgdn@gmail.com>
 
 --- a/net/netfilter/nf_flow_table_path.c
 +++ b/net/netfilter/nf_flow_table_path.c
-@@ -103,6 +103,7 @@ static void nft_dev_path_info(const stru
- 		switch (path->type) {
+@@ -110,6 +110,7 @@
  		case DEV_PATH_ETHERNET:
+ 		case DEV_PATH_IEEE80211:
  		case DEV_PATH_DSA:
 +		case DEV_PATH_MTK_WDMA:
  		case DEV_PATH_VLAN:
  		case DEV_PATH_PPPOE:
  			info->indev = path->dev;
-@@ -115,6 +116,10 @@ static void nft_dev_path_info(const stru
- 				i = stack->num_paths;
+@@ -120,6 +121,10 @@
+ 			    path->type == DEV_PATH_IEEE80211)
  				break;
- 			}
-+			if (path->type == DEV_PATH_MTK_WDMA) {
+ 			if (path->type == DEV_PATH_DSA) {
 +				i = stack->num_paths;
 +				break;
 +			}
- 
- 			/* DEV_PATH_VLAN and DEV_PATH_PPPOE */
- 			if (info->num_encaps >= NF_FLOW_TABLE_ENCAP_MAX) {
++			if (path->type == DEV_PATH_MTK_WDMA) {
+ 				i = stack->num_paths;
+ 				break;
+ 			}

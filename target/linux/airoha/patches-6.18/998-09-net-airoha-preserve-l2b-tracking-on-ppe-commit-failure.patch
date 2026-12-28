@@ -15,12 +15,16 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -719,45 +719,62 @@
+@@ -1041,50 +1041,67 @@
+ 	return err;
+ }
+ 
 -static void airoha_ppe_foe_remove_flow(struct airoha_ppe *ppe,
 -				       struct airoha_flow_table_entry *e)
+-{
 +static int airoha_ppe_foe_remove_flow(struct airoha_ppe *ppe,
 +				      struct airoha_flow_table_entry *e)
- {
++{
 +	int err;
 +
  	lockdep_assert_held(&ppe_lock);
@@ -42,12 +46,14 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
  		hlist_del_init(&e->l2_subflow_node);
  		kfree(e);
  	}
-+
-+	return 0;
- }
- 
+-}
+-
 -static void airoha_ppe_foe_remove_l2_flow(struct airoha_ppe *ppe,
 -					  struct airoha_flow_table_entry *e)
++
++	return 0;
++}
++
 +static int airoha_ppe_foe_remove_l2_flow(struct airoha_ppe *ppe,
 +					 struct airoha_flow_table_entry *e)
  {
@@ -62,6 +68,11 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 -			       airoha_l2_flow_table_params);
 -	hlist_for_each_entry_safe(e, n, head, l2_subflow_node)
 -		airoha_ppe_foe_remove_flow(ppe, e);
+-}
+-
+-static void airoha_ppe_foe_flow_remove_entry(struct airoha_ppe *ppe,
+-					     struct airoha_flow_table_entry *e)
+-{
 +	hlist_for_each_entry_safe(flow, n, head, l2_subflow_node) {
 +		err = airoha_ppe_foe_remove_flow(ppe, flow);
 +		if (err)
@@ -70,13 +81,11 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +
 +	return rhashtable_remove_fast(&ppe->l2_flows, &e->l2_node,
 +				      airoha_l2_flow_table_params);
- }
- 
--static void airoha_ppe_foe_flow_remove_entry(struct airoha_ppe *ppe,
--					     struct airoha_flow_table_entry *e)
++}
++
 +static int airoha_ppe_foe_flow_remove_entry(struct airoha_ppe *ppe,
 +					    struct airoha_flow_table_entry *e)
- {
++{
 +	int err;
 +
  	spin_lock_bh(&ppe_lock);
@@ -92,7 +101,9 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +
 +	return err;
  }
-@@ -797,9 +815,9 @@
+ 
+ void airoha_ppe_remove_egress_flows(struct airoha_gdm_dev *dev)
+@@ -1142,9 +1159,9 @@
  	if (!f)
  		return -ENOMEM;
  
@@ -103,21 +114,31 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
  
  	memcpy(&hwe, hwe_p, sizeof(*hwe_p));
  	hwe.ib1 = (hwe.ib1 & mask) | (e->data.ib1 & ~mask);
-@@ -829,5 +848,5 @@
+@@ -1179,9 +1196,9 @@
  
  	hwe.bridge.data = e->data.bridge.data;
+ commit:
 -	airoha_ppe_foe_commit_entry(ppe, &hwe, hash, rx_wlan);
- 
+-
 -	return 0;
++
 +	/* Keep the record if the write fails: SRAM may have been partly updated. */
 +	return airoha_ppe_foe_commit_entry(ppe, &hwe, hash, rx_wlan);
-@@ -1287,4 +1321,5 @@
+ }
+ 
+ static void airoha_ppe_foe_insert_entry(struct airoha_ppe *ppe,
+@@ -1193,6 +1210,7 @@
  	struct airoha_foe_entry *hwe;
  	bool commit_done = false;
  	struct hlist_node *n;
 +	int err;
  	u32 index, state;
-@@ -1305,3 +1340,7 @@
+ 
+ 	spin_lock_bh(&ppe_lock);
+@@ -1228,9 +1246,13 @@
+ 		e->data.ib1 &= ~AIROHA_FOE_IB1_BIND_STATE;
+ 		e->data.ib1 |= FIELD_PREP(AIROHA_FOE_IB1_BIND_STATE,
+ 					 AIROHA_FOE_STATE_BIND);
 -		airoha_ppe_foe_commit_entry(ppe, &e->data, hash, rx_wlan);
 +		/* Track the slot before programming; a failed write may be partial. */
 +		e->hash = hash;
@@ -127,7 +148,11 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +					    hash, err);
  		commit_done = true;
 -		e->hash = hash;
-@@ -1334,4 +1372,8 @@
+ 	}
+ 
+ 	if (commit_done)
+@@ -1240,8 +1262,12 @@
+ 	airoha_ppe_foe_set_bridge_addrs(&br, eth_hdr(skb));
  	e = rhashtable_lookup_fast(&ppe->l2_flows, &br,
  				   airoha_l2_flow_table_params);
 -	if (e)
@@ -138,7 +163,12 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +			pr_warn_ratelimited("airoha: failed to commit L2B subflow %u: %d\n",
 +					    hash, err);
 +	}
-@@ -1685,4 +1717,6 @@
+ unlock:
+ 	spin_unlock_bh(&ppe_lock);
+ }
+@@ -1595,7 +1621,9 @@
+ 	return 0;
+ 
  remove_foe_entry:
 -	airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
 +	err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
@@ -146,7 +176,11 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +		return err;
  free_entry:
  	kfree(e);
-@@ -1705,3 +1739,8 @@
+ 
+@@ -1612,7 +1640,12 @@
+ 	if (!e)
+ 		return -ENOENT;
+ 
 -	airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
 +	{
 +		int err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
@@ -156,4 +190,4 @@ This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 +	}
  	rhashtable_remove_fast(&eth->flow_table, &e->node,
  			       airoha_flow_table_params);
-
+ 	kfree(e);

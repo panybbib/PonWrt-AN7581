@@ -9,7 +9,7 @@ and TC behavior unless the bridge flowtable explicitly marks the rule.
 
 --- a/include/net/flow_offload.h
 +++ b/include/net/flow_offload.h
-@@ -438,6 +438,8 @@
+@@ -440,6 +440,8 @@
  
  struct flow_rule {
  	struct flow_match	match;
@@ -20,7 +20,7 @@ and TC behavior unless the bridge flowtable explicitly marks the rule.
  
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -801,6 +801,8 @@
+@@ -817,6 +817,8 @@
  			enum flow_offload_tuple_dir dir,
  			struct nf_flow_rule *flow_rule)
  {
@@ -40,8 +40,8 @@ and TC behavior unless the bridge flowtable explicitly marks the rule.
 +		ip_decrease_ttl(iph);
  	skb_clear_tstamp(skb);
  
- 	if (flow_table->flags & NF_FLOWTABLE_COUNTER)
-@@ -716,7 +717,8 @@
+ 	/* As ip_forward() does for the packets the flow did not take. */
+@@ -722,7 +723,8 @@
  				    FIELD_PREP(INET_DSCP_MASK,
  					       tuplehash->tuple.dscp));
  
@@ -50,4 +50,4 @@ and TC behavior unless the bridge flowtable explicitly marks the rule.
 +		ip6h->hop_limit--;
  	skb_clear_tstamp(skb);
  
- 	if (flow_table->flags & NF_FLOWTABLE_COUNTER)
+ 	if (flow->priority)
