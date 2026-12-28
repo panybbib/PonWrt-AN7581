@@ -16,7 +16,7 @@ PPE1 stale or unconfigured:
 ---
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -113,7 +113,7 @@ void airoha_ppe_set_xmit_frame_size(stru
+@@ -112,7 +112,7 @@
  	struct airoha_gdm_port *port = dev->port;
  	struct airoha_eth *eth = dev->eth;
  	struct airoha_qdma *qdma;
@@ -25,7 +25,7 @@ PPE1 stale or unconfigured:
  	u32 len = 0;
  
  	qdma = airoha_qdma_deref(dev);
-@@ -135,11 +135,11 @@ void airoha_ppe_set_xmit_frame_size(stru
+@@ -134,11 +134,11 @@
  	}
  	len += VLAN_ETH_HLEN + 16;
  
@@ -41,28 +41,30 @@ PPE1 stale or unconfigured:
  }
  
  static void airoha_ppe_hw_init(struct airoha_ppe *ppe)
-@@ -2163,18 +2163,22 @@ void airoha_ppe_init_upd_mem(struct airo
+@@ -2100,20 +2100,24 @@
  {
  	struct airoha_gdm_port *port = dev->port;
  	struct airoha_eth *eth = dev->eth;
 -	u32 val;
-+	u32 val_lo, val_hi;
-+	int i;
- 
+-
 -	val = (addr[2] << 24) | (addr[3] << 16) | (addr[4] << 8) | addr[5];
 -	airoha_fe_wr(eth, REG_UPDMEM_DATA(0), val);
 -	airoha_fe_wr(eth, REG_UPDMEM_CTRL(0),
 -		     FIELD_PREP(PPE_UPDMEM_ADDR_MASK, port->id) |
 -		     PPE_UPDMEM_WR_MASK | PPE_UPDMEM_REQ_MASK);
-+	val_lo = (addr[2] << 24) | (addr[3] << 16) | (addr[4] << 8) | addr[5];
-+	val_hi = (addr[0] << 8) | addr[1];
- 
+-
 -	val = (addr[0] << 8) | addr[1];
 -	airoha_fe_wr(eth, REG_UPDMEM_DATA(0), val);
 -	airoha_fe_wr(eth, REG_UPDMEM_CTRL(0),
 -		     FIELD_PREP(PPE_UPDMEM_ADDR_MASK, port->id) |
 -		     FIELD_PREP(PPE_UPDMEM_OFFSET_MASK, 1) |
 -		     PPE_UPDMEM_WR_MASK | PPE_UPDMEM_REQ_MASK);
++	u32 val_lo, val_hi;
++	int i;
++
++	val_lo = (addr[2] << 24) | (addr[3] << 16) | (addr[4] << 8) | addr[5];
++	val_hi = (addr[0] << 8) | addr[1];
++
 +	for (i = 0; i < eth->soc->num_ppe; i++) {
 +		airoha_fe_wr(eth, REG_UPDMEM_DATA(i), val_lo);
 +		airoha_fe_wr(eth, REG_UPDMEM_CTRL(i),
@@ -76,3 +78,5 @@ PPE1 stale or unconfigured:
 +			     PPE_UPDMEM_WR_MASK | PPE_UPDMEM_REQ_MASK);
 +	}
  }
+ 
+ struct airoha_ppe_dev *airoha_ppe_get_dev(struct device *dev)

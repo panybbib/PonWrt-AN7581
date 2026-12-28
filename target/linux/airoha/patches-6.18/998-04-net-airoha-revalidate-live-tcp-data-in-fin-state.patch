@@ -26,7 +26,7 @@ The mt76 caller remains opt-in and requires this callback.
  #include <net/ipv6.h>
  #include <net/pkt_cls.h>
  #include <net/route.h>
-@@ -1159,9 +1161,13 @@
+@@ -1184,9 +1186,13 @@
  	return 0;
  }
  
@@ -41,7 +41,7 @@ The mt76 caller remains opt-in and requires this callback.
  {
  	struct airoha_flow_table_entry *e;
  	struct airoha_foe_bridge br = {};
-@@ -1179,6 +1185,8 @@
+@@ -1204,6 +1210,8 @@
  	state = FIELD_GET(AIROHA_FOE_IB1_BIND_STATE, hwe->ib1);
  	if (state == AIROHA_FOE_STATE_BIND)
  		goto unlock;
@@ -50,7 +50,7 @@ The mt76 caller remains opt-in and requires this callback.
  
  	/* Native L2B uses its learned key, not an IPv4/L4 software hash bucket. */
  	if (airoha_is_7581(ppe->eth) &&
-@@ -1189,6 +1197,8 @@
+@@ -1214,6 +1222,8 @@
  	index = airoha_ppe_foe_get_entry_hash(ppe, hwe);
  	hlist_for_each_entry_safe(e, n, &ppe->foe_flow[index], list) {
  		if (e->type == FLOW_TYPE_L2_SUBFLOW) {
@@ -59,7 +59,7 @@ The mt76 caller remains opt-in and requires this callback.
  			state = FIELD_GET(AIROHA_FOE_IB1_BIND_STATE, hwe->ib1);
  			if (state != AIROHA_FOE_STATE_BIND) {
  				e->hash = 0xffff;
-@@ -1197,6 +1207,9 @@
+@@ -1222,6 +1232,9 @@
  			continue;
  		}
  
@@ -69,17 +69,17 @@ The mt76 caller remains opt-in and requires this callback.
  		if (!airoha_ppe_foe_compare_entry(e, hwe))
  			continue;
  
-@@ -1210,6 +1223,8 @@
+@@ -1234,6 +1247,8 @@
+ 	}
  
  	if (commit_done)
- 		goto unlock;
-+	if (fin_relearn)
 +		goto unlock;
++	if (fin_relearn)
+ 		goto unlock;
  
  	if (FIELD_GET(AIROHA_FOE_IB1_BIND_PACKET_TYPE, hwe->ib1) != PPE_PKT_TYPE_BRIDGE)
- 		goto unlock;
-@@ -2110,8 +2125,80 @@
- 	}
+@@ -2081,8 +2096,80 @@
+ 	return err;
  }
  
 -void airoha_ppe_check_skb(struct airoha_ppe_dev *dev, struct sk_buff *skb,
@@ -161,7 +161,7 @@ The mt76 caller remains opt-in and requires this callback.
  {
  	struct airoha_ppe *ppe = dev->priv;
  	u32 ppe_hash_mask = airoha_ppe_get_total_num_entries(ppe) - 1;
-@@ -2126,7 +2213,26 @@
+@@ -2097,7 +2184,26 @@
  		return;
  
  	ppe->foe_check_time[hash] = now;
@@ -189,7 +189,7 @@ The mt76 caller remains opt-in and requires this callback.
  }
  
  void airoha_ppe_init_upd_mem(struct airoha_gdm_dev *dev, const u8 *addr)
-@@ -2216,6 +2322,7 @@
+@@ -2193,6 +2299,7 @@
  
  	ppe->dev.ops.setup_tc_block_cb = airoha_ppe_setup_tc_block_cb;
  	ppe->dev.ops.check_skb = airoha_ppe_check_skb;

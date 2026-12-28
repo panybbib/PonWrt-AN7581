@@ -22,7 +22,7 @@ Wire NETIF_F_RXCSUM properly:
 ---
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -1001,7 +1001,8 @@ static int airoha_qdma_rx_process(struct
+@@ -1066,7 +1066,8 @@
  			__skb_put(q->skb, len);
  			skb_mark_for_recycle(q->skb);
  			q->skb->dev = netdev;
@@ -32,7 +32,7 @@ Wire NETIF_F_RXCSUM properly:
  			skb_record_rx_queue(q->skb, qid);
  
  			if (airoha_qdma_lro_rx_skb(q, desc, msg1, len)) {
-@@ -2568,18 +2569,45 @@ static netdev_features_t airoha_dev_fix_
+@@ -2933,6 +2934,9 @@
  	if (qdma->users > 1)
  		features &= ~NETIF_F_LRO;
  
@@ -42,7 +42,7 @@ Wire NETIF_F_RXCSUM properly:
  	return features;
  }
  
- static int airoha_dev_set_features(struct net_device *netdev,
+@@ -2940,11 +2944,35 @@
  				   netdev_features_t features)
  {
  	struct airoha_gdm_dev *dev = netdev_priv(netdev);
@@ -56,7 +56,7 @@ Wire NETIF_F_RXCSUM properly:
  		airoha_dev_lro_enable(dev);
  	else
  		airoha_dev_lro_disable(dev);
- 
++
 +	if (!hw_rxcsum) {
 +		for (i = 0; i < ARRAY_SIZE(port->devs); i++) {
 +			struct airoha_gdm_dev *d = port->devs[i];
@@ -75,6 +75,6 @@ Wire NETIF_F_RXCSUM properly:
 +		airoha_fe_set(dev->eth, REG_GDM_FWD_CFG(port->id), csum_mask);
 +	else
 +		airoha_fe_clear(dev->eth, REG_GDM_FWD_CFG(port->id), csum_mask);
-+
+ 
  	return 0;
  }
