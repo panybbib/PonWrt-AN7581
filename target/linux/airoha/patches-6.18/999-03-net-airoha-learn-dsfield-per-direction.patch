@@ -3,7 +3,7 @@ Subject: [PATCH] net: airoha: learn the DS field from each direction at bind tim
 
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -5,14 +5,17 @@
+@@ -5,8 +5,17 @@
   */
  
  #include <linux/airoha-eth.h>
@@ -95,7 +95,7 @@ Subject: [PATCH] net: airoha: learn the DS field from each direction at bind tim
  static void airoha_ppe_foe_insert_entry(struct airoha_ppe *ppe,
  					struct sk_buff *skb,
  					u32 hash, bool rx_wlan,
-@@ -1251,6 +1321,8 @@
+@@ -1251,7 +1321,9 @@
  				    AIROHA_FOE_IB1_BIND_PACKET_TYPE))
  			continue;
  		if (!airoha_ppe_foe_compare_entry(e, hwe))
