@@ -8,7 +8,8 @@ child subflow still needs invalidation.
 
 Track a candidate slot before programming it, since a failed commit may
 have partially reached SRAM. Report asynchronous learning failures while
-retaining the record for later cleanup.
+retaining the record for later cleanup. Keep software and hardware slot
+ownership synchronized until invalidation has completed.
 This applies to both AN7581 kernel baselines (6.18.60 and 6.18.67).
 
 ---
