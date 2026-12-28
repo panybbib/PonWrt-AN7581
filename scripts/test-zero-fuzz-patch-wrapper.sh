@@ -6,6 +6,10 @@ ROOT="$(mktemp -d)"
 trap 'rm -rf "$ROOT"' EXIT
 mkdir -p "$ROOT/src"
 
+# OpenWrt's prerequisite probe must be able to query the wrapped patch version.
+ZERO_FUZZ_AUDIT_DIR="$ROOT/audit-version" \
+ZERO_FUZZ_REAL_PATCH=/usr/bin/patch "$WRAPPER" --version > /dev/null
+
 # An exact-context patch must apply without creating an audit miss.
 printf 'keep\nold\n' > "$ROOT/src/exact.c"
 cat > "$ROOT/exact.patch" <<'PATCH'

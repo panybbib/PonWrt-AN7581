@@ -5,6 +5,14 @@ REAL_PATCH="${ZERO_FUZZ_REAL_PATCH:-/usr/bin/patch}"
 if [[ -z "$AUDIT_ROOT" ]]; then
   exec "$REAL_PATCH" --fuzz=0 "$@"
 fi
+# Build-system prerequisite probes call patch --version/--help without patch input.
+for arg in "$@"; do
+  case "$arg" in
+    --version|--help)
+      exec "$REAL_PATCH" --fuzz=0 "$@"
+      ;;
+  esac
+done
 TARGET_DIR="."
 args=("$@")
 for ((i=0; i<${#args[@]}; i++)); do
@@ -42,8 +50,8 @@ set +e
 strict_status=$?
 set -e
 if [[ $strict_status -eq 0 ]]; then
-  rm -rf "$TMP_ENTRY"
   cat "$STRICT_LOG"
+  rm -rf "$TMP_ENTRY"
   exit 0
 fi
 for rel in "${REL_PATHS[@]}"; do
