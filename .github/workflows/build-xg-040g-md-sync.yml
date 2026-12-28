@@ -52,6 +52,9 @@ jobs:
         run: |
           bash -n scripts/customize.sh
           bash -n scripts/test-pon-userspace-patch14.sh
+          bash -n scripts/zero-fuzz-patch-wrapper.sh
+          bash -n scripts/test-zero-fuzz-patch-wrapper.sh
+          bash scripts/test-zero-fuzz-patch-wrapper.sh
           python3 -m py_compile scripts/report-package-sizes.py
           bash -n scripts/prepare-package-scan.sh
           perl -c scripts/feeds
