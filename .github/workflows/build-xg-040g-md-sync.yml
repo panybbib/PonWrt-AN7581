@@ -627,7 +627,9 @@ jobs:
           # Force the same kernel prepare/patch stage used by the firmware build.
           # Keep the partially patched source tree even when one hunk fails.
           set +e
-          make target/linux/prepare V=s 2>&1 | tee "$SNAPSHOT_DIR/target-linux-prepare.log"
+          # Enforce exact context matching for every kernel patch. GNU patch's default fuzz=2
+          # can silently drop context lines; the strict pass must fail instead of accepting it.
+          env PATCH='patch --fuzz=0' make target/linux/prepare V=s 2>&1 | tee "$SNAPSHOT_DIR/target-linux-prepare.log"
           prepare_status=${PIPESTATUS[0]}
           set -e
           printf '%s\n' "$prepare_status" > "$SNAPSHOT_DIR/prepare-exit-status.txt"
@@ -649,6 +651,57 @@ jobs:
 
           if [ "$index" -eq 0 ]; then
             echo "No patched airoha_ppe.c found under build_dir" | tee "$SNAPSHOT_DIR/source-not-found.txt"
+          fi
+
+          # Preserve the exact partially patched Linux tree on a strict-patch failure.
+          # These are all files touched by the 21 non-zero-fuzz hunks from Build #133.
+          KERNEL_FILES=(
+            net/netfilter/nf_flow_table_path.c
+            include/linux/netdevice.h
+            net/bridge/br_device.c
+            net/bridge/br_vlan.c
+            include/net/netfilter/nf_flow_table.h
+            net/netfilter/nft_flow_offload.c
+            drivers/net/pcs/pcs.c
+            drivers/net/phy/phylink.c
+            net/netfilter/nf_nat_masquerade.c
+            net/netfilter/xt_MASQUERADE.c
+            include/linux/mtd/spinand.h
+            drivers/mtd/nand/spi/esmt.c
+            drivers/net/pcs/Kconfig
+            drivers/net/pcs/Makefile
+            drivers/nvmem/Makefile
+            drivers/net/pcs/airoha/pcs-an7581.c
+            drivers/net/pcs/airoha/pcs-airoha-common.c
+            include/net/flow_offload.h
+            net/netfilter/nf_flow_table_offload.c
+            net/netfilter/nf_flow_table_ip.c
+            drivers/net/ethernet/airoha/airoha_eth.c
+            drivers/net/ethernet/airoha/airoha_ppe.c
+            drivers/net/ethernet/airoha/airoha_regs.h
+          )
+          tree_index=0
+          while IFS= read -r kernel_root; do
+            [ -d "$kernel_root" ] || continue
+            tree_index=$((tree_index + 1))
+            tree_dest="$SNAPSHOT_DIR/kernel-tree-$tree_index"
+            mkdir -p "$tree_dest"
+            printf '%s\\n' "$kernel_root" > "$tree_dest/original-root.txt"
+            for rel in "${KERNEL_FILES[@]}"; do
+              if [ -f "$kernel_root/$rel" ]; then
+                mkdir -p "$tree_dest/$(dirname "$rel")"
+                cp "$kernel_root/$rel" "$tree_dest/$rel"
+              fi
+              if [ -f "$kernel_root/$rel.rej" ]; then
+                mkdir -p "$tree_dest/$(dirname "$rel")"
+                cp "$kernel_root/$rel.rej" "$tree_dest/$rel.rej"
+              fi
+            done
+          done < <(find build_dir -type d -name 'linux-6.18.67' -print 2>/dev/null)
+          failing_patch="$(sed -n 's/^Applying \\(.*\\.patch\\) using .*/\\1/p' "$SNAPSHOT_DIR/target-linux-prepare.log" | tail -n 1)"
+          if [ -n "$failing_patch" ] && [ -f "$failing_patch" ]; then
+            cp "$failing_patch" "$SNAPSHOT_DIR/failing-patch.patch"
+            printf '%s\\n' "$failing_patch" > "$SNAPSHOT_DIR/failing-patch-path.txt"
           fi
           tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/airoha-ppe-snapshot.tar.gz" airoha-ppe-snapshot
 
