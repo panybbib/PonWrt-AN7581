@@ -21,6 +21,7 @@ for ((i=0; i<${#args[@]}; i++)); do
   fi
 done
 mkdir -p "$AUDIT_ROOT"
+printf '%s\\n' "${PATCH_SOURCE:-unknown}" >> "$AUDIT_ROOT/invocations.log"
 TMP_ENTRY="$(mktemp -d "${TMPDIR:-/tmp}/zero-fuzz-call.XXXXXX")"
 PATCH_FILE="$TMP_ENTRY/input.patch"
 STRICT_LOG="$TMP_ENTRY/strict.log"
