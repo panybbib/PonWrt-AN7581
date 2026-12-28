@@ -8,7 +8,7 @@ Keep the userspace changes separate from the Airoha kernel patch series.
 diff --git a/airoha-pon-daemons/src/src/omci/protocol.rs b/airoha-pon-daemons/src/src/omci/protocol.rs
 --- a/airoha-pon-daemons/src/src/omci/protocol.rs
 +++ b/airoha-pon-daemons/src/src/omci/protocol.rs
-@@ -18,6 +18,7 @@ pub const RESULT_SUCCESS: u8 = 0x00;
+@@ -18,7 +18,8 @@ pub const RESULT_SUCCESS: u8 = 0x00;
  pub const RESULT_COMMAND_NOT_SUPPORTED: u8 = 0x02;
  pub const RESULT_PARAMETER_ERROR: u8 = 0x03;
  pub const RESULT_UNKNOWN_ME: u8 = 0x04;
@@ -27,7 +27,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/protocol.rs b/airoha-pon-daemons/sr
 diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src/omci/mib.rs
 --- a/airoha-pon-daemons/src/src/omci/mib.rs
 +++ b/airoha-pon-daemons/src/src/omci/mib.rs
-@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
+@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
  
  use super::config::{fixed_width, IdentityConfig};
  use super::protocol::{
@@ -42,7 +42,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +    RESULT_DEVICE_BUSY, RESULT_INSTANCE_EXISTS, RESULT_PARAMETER_ERROR, RESULT_SUCCESS,
 +    RESULT_UNKNOWN_INSTANCE, RESULT_UNKNOWN_ME,
  };
-@@ -232,6 +233,7 @@ pub struct Mib {
+@@ -230,7 +230,8 @@ pub struct Mib {
      table_snapshot: Option<TableSnapshot>,
      upload_snapshot: Vec<UploadRecord>,
      onu_serial: [u8; 8],
@@ -51,7 +51,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
      attribute_value_changes: Vec<AttributeValueChange>,
      enhanced_security: bool,
  }
-@@ -268,6 +270,7 @@ impl Mib {
+@@ -268,6 +269,7 @@ impl Mib {
              upload_snapshot: Vec::new(),
              onu_serial,
              pending_master_session_key: None,
@@ -59,7 +59,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
              attribute_value_changes: Vec::new(),
              enhanced_security: !identity.disable_enhanced_security,
          };
-@@ -622,6 +625,10 @@ impl Mib {
+@@ -539,6 +539,10 @@ impl Mib {
  
  impl Mib {
      pub fn dispatch(&mut self, request: &Request<'_>) -> Response {
@@ -70,7 +70,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
          if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && !self.enhanced_security {
              /* The disabled class is absent from the MIB and the OMCI class table, so it is an unknown ME. */
              return Response::new(request, RESULT_UNKNOWN_ME);
-@@ -3420,7 +3427,7 @@ impl Mib {
+@@ -840,6 +846,6 @@ impl Mib {
  
          if request.class_id == CLASS_ENHANCED_SECURITY_CONTROL && request.entity_id == 0 {
 -            if self.apply_enhanced_security_updates(&updates).is_err() {
@@ -78,7 +78,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
                  return Response::new(request, RESULT_ATTRIBUTE_FAILED);
              }
              self.increment_mib_sync();
-@@ -3498,6 +3505,17 @@ impl Mib {
+@@ -935,5 +941,20 @@ impl Mib {
          }
          Ok(())
      }
@@ -99,7 +99,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 +    }
 +
      fn enhanced_security_step1(&mut self) -> Result<(), ()> {
-@@ -1048,6 +1066,28 @@ impl Mib {
+@@ -1055,6 +1076,32 @@ impl Mib {
          self.queue_avc(9, vec![state]);
      }
  
@@ -132,7 +132,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
      pub fn take_pending_master_session_key(&mut self) -> Option<[u8; 16]> {
          self.pending_master_session_key.take()
      }
-@@ -1142,6 +1182,7 @@ impl Mib {
+@@ -1142,6 +1184,7 @@ impl Mib {
          self.table_snapshot = None;
          self.upload_snapshot.clear();
          self.pending_master_session_key = None;
@@ -140,7 +140,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
          self.attribute_value_changes.clear();
          Response::new(request, 0)
      }
-@@ -1668,6 +1709,7 @@ mod tests {
+@@ -1668,6 +1716,7 @@ mod tests {
              upload_snapshot: Vec::new(),
              onu_serial: [0; 8],
              pending_master_session_key: None,
@@ -148,7 +148,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
              attribute_value_changes: Vec::new(),
              enhanced_security: true,
          }
-@@ -2340,4 +2382,85 @@ mod tests {
+@@ -2221,2 +2270,90 @@ mod tests {
 +    #[test]
 +    fn enhanced_security_set_rolls_back_all_mutations_on_late_error() {
 +        let mut mib = Mib::from_identity(&IdentityConfig::default());
@@ -241,7 +241,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mib.rs b/airoha-pon-daemons/src/src
 diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src/omci/mod.rs
 --- a/airoha-pon-daemons/src/src/omci/mod.rs
 +++ b/airoha-pon-daemons/src/src/omci/mod.rs
-@@ -7,6 +7,8 @@ use std::collections::VecDeque;
+@@ -19,6 +19,9 @@ use std::collections::VecDeque;
  use std::io;
  use std::path::Path;
  
@@ -251,7 +251,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src
  use self::backend::DataPathBackend;
  use self::control::{start_server, StatusHub};
  use self::mib::{Mib, CLASS_CTC_LOID_AUTH};
-@@ -198,6 +200,9 @@
+@@ -199,4 +202,7 @@
              return Err(error);
          }
 +        if !retransmission && mib.take_pending_reboot() {
@@ -259,7 +259,7 @@ diff --git a/airoha-pon-daemons/src/src/omci/mod.rs b/airoha-pon-daemons/src/src
 +        }
          let result = response.result();
          status.record_tx(&request, result, retransmission);
-@@ -220,3 +225,20 @@
+@@ -223,3 +229,15 @@
      }
  }
 +
