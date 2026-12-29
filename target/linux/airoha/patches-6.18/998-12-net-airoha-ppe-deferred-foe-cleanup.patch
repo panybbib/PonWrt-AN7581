@@ -1,0 +1,145 @@
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -16,2 +16,3 @@
+ #include <linux/reset.h>
++#include <linux/workqueue.h>
+ #include <linux/soc/airoha/airoha_offload.h>
+@@ -587,2 +588,4 @@
+ 	struct list_head gc_node;
++	/* Owns FOEs whose hardware invalidation must be retried. */
++	struct list_head pending_node;
+ 	/* Dynamic IPv6 routed-flow SMAC slot, or INVALID when not allocated. */
+@@ -778,2 +781,5 @@
+ 	struct rhashtable flow_table;
++	/* Protected by flow_offload_mutex; retains failed FOE removals. */
++	struct list_head pending_foe_flows;
++	struct delayed_work pending_foe_work;
+ 	struct airoha_ppe_smac_slot dynamic_smac[AIROHA_PPE_DYNAMIC_SMAC_COUNT];
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -1211,2 +1211,52 @@
+ 
++/* flow_offload_mutex serializes pending ownership with replace/destroy/deinit. */
++static void airoha_ppe_retry_pending_flows(struct airoha_eth *eth)
++{
++	struct airoha_flow_table_entry *e, *tmp;
++
++	lockdep_assert_held(&flow_offload_mutex);
++
++	list_for_each_entry_safe(e, tmp, &eth->pending_foe_flows, pending_node) {
++		int err;
++
++		err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
++		if (err) {
++			dev_warn_ratelimited(eth->dev,
++				"retrying pending FOE invalidation (cookie %lx): %d\n",
++				e->cookie, err);
++			continue;
++		}
++
++		list_del_init(&e->pending_node);
++		airoha_ppe_dynamic_smac_put(eth, e);
++		kfree(e);
++	}
++}
++
++static void airoha_ppe_pending_foe_work(struct work_struct *work)
++{
++	struct airoha_eth *eth = container_of(to_delayed_work(work),
++						      struct airoha_eth,
++						      pending_foe_work);
++
++	mutex_lock(&flow_offload_mutex);
++	if (!list_empty(&eth->pending_foe_flows)) {
++		airoha_ppe_retry_pending_flows(eth);
++		if (!list_empty(&eth->pending_foe_flows))
++			schedule_delayed_work(&eth->pending_foe_work,
++					      msecs_to_jiffies(1000));
++	}
++	mutex_unlock(&flow_offload_mutex);
++}
++
++static void airoha_ppe_defer_flow_entry(struct airoha_eth *eth,
++					struct airoha_flow_table_entry *e)
++{
++	lockdep_assert_held(&flow_offload_mutex);
++	if (list_empty(&e->pending_node))
++		list_add_tail(&e->pending_node, &eth->pending_foe_flows);
++	schedule_delayed_work(&eth->pending_foe_work,
++			      msecs_to_jiffies(1000));
++}
++
+ void airoha_ppe_remove_egress_flows(struct airoha_gdm_dev *dev)
+@@ -1219,2 +1269,3 @@
+ 	lockdep_assert_held(&flow_offload_mutex);
++	airoha_ppe_retry_pending_flows(eth);
+ 
+@@ -1247,2 +1298,5 @@
+ 					    e->cookie, err);
++			rhashtable_remove_fast(&eth->flow_table, &e->node,
++					       airoha_flow_table_params);
++			airoha_ppe_defer_flow_entry(eth, e);
+ 			continue;
+@@ -1619,2 +1673,4 @@
+ 
++	airoha_ppe_retry_pending_flows(eth);
++
+ 	if (rhashtable_lookup(&eth->flow_table, &f->cookie,
+@@ -1804,2 +1860,3 @@
+ 	INIT_LIST_HEAD(&e->gc_node);
++	INIT_LIST_HEAD(&e->pending_node);
+ 	e->smac_id = AIROHA_PPE_SMAC_ID_INVALID;
+@@ -1835,5 +1892,13 @@
+ remove_foe_entry:
+-	err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
+-	if (err)
+-		return err;
++	{
++		int remove_err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
++
++		if (remove_err) {
++			dev_warn_ratelimited(eth->dev,
++				"failed to roll back committed FOE (cookie %lx): %d; deferring cleanup\n",
++				e->cookie, remove_err);
++			airoha_ppe_defer_flow_entry(eth, e);
++			return err;
++		}
++	}
+ free_entry:
+@@ -1850,2 +1915,3 @@
+ 
++	airoha_ppe_retry_pending_flows(eth);
+ 	e = rhashtable_lookup(&eth->flow_table, &f->cookie,
+@@ -1858,4 +1924,8 @@
+ 
+-		if (err)
++		if (err) {
++			rhashtable_remove_fast(&eth->flow_table, &e->node,
++					       airoha_flow_table_params);
++			airoha_ppe_defer_flow_entry(eth, e);
+ 			return err;
++		}
+ 	}
+@@ -2513,2 +2583,4 @@
+ 	eth->ppe = ppe;
++	INIT_LIST_HEAD(&eth->pending_foe_flows);
++	INIT_DELAYED_WORK(&eth->pending_foe_work, airoha_ppe_pending_foe_work);
+ 
+@@ -2575,2 +2647,4 @@
+ 
++	/* The worker takes flow_offload_mutex; stop it before acquiring the lock. */
++	cancel_delayed_work_sync(&eth->pending_foe_work);
+ 	mutex_lock(&flow_offload_mutex);
+@@ -2594,2 +2668,12 @@
+ 
++	/* Hardware is now deinitialized; no FOE can reference pending SMACs. */
++	{
++		struct airoha_flow_table_entry *e, *tmp;
++
++		list_for_each_entry_safe(e, tmp, &eth->pending_foe_flows, pending_node) {
++			list_del_init(&e->pending_node);
++			airoha_ppe_dynamic_smac_put(eth, e);
++			kfree(e);
++		}
++	}
+ 	mutex_unlock(&flow_offload_mutex);
