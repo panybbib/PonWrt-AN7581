@@ -641,6 +641,7 @@ jobs:
           chmod +x "$GITHUB_WORKSPACE/scripts/zero-fuzz-patch-wrapper.sh"
           ln -sf "$GITHUB_WORKSPACE/scripts/zero-fuzz-patch-wrapper.sh" "$STRICT_PATCH_BIN/patch"
           export ZERO_FUZZ_AUDIT_DIR
+          export ZERO_FUZZ_PREPARE_LOG="$SNAPSHOT_DIR/target-linux-prepare.log"
           export ZERO_FUZZ_REAL_PATCH=/usr/bin/patch
           export PATCH="$STRICT_PATCH_BIN/patch"
           export PATH="$STRICT_PATCH_BIN:$PATH"

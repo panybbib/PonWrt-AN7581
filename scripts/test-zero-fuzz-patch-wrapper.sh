@@ -81,4 +81,22 @@ test -s "$ROOT/audit-fuzzy/00001/rejects/b.c.rej"
 grep -qx 'strict=fail' "$ROOT/audit-fuzzy/00001/result.txt"
 grep -qx 'fallback_status=0' "$ROOT/audit-fuzzy/00001/result.txt"
 
-echo "[OK] zero-fuzz wrapper strict pass and partial-application rollback/fallback tests passed"
+# When quilt does not export the current patch name, resolve it from the live
+# target/linux/prepare log line emitted immediately before patch is invoked.
+printf 'Applying /repo/target/linux/airoha/patches-6.18/sample.patch using plaintext: \n' > "$ROOT/prepare.log"
+printf 'keep\nold\n' > "$ROOT/src/from-log.c"
+cat > "$ROOT/from-log.patch" <<'PATCH'
+--- a/from-log.c
++++ b/from-log.c
+@@ -1,2 +1,2 @@
+ keep
+-old
++new
+PATCH
+ZERO_FUZZ_AUDIT_DIR="$ROOT/audit-from-log" \\
+ZERO_FUZZ_REAL_PATCH=/usr/bin/patch \\
+ZERO_FUZZ_PREPARE_LOG="$ROOT/prepare.log" \\
+  "$WRAPPER" -f -p1 -d "$ROOT/src" < "$ROOT/from-log.patch" > "$ROOT/from-log.log" 2>&1
+grep -qx '/repo/target/linux/airoha/patches-6.18/sample.patch' "$ROOT/audit-from-log/invocations.log"
+
+echo "[OK] zero-fuzz wrapper strict pass, source attribution and rollback/fallback tests passed"
