@@ -24,7 +24,7 @@ tune_netdev() {
             [ -w "/sys/devices/virtual/net/br-lan/brif/$dev/multicast_router" ] && \
                 echo 1 > "/sys/devices/virtual/net/br-lan/brif/$dev/multicast_router" 2>/dev/null || true
             if [ "$dev" = "pon0" ]; then
-                # Keep pon0 GRO enabled (rx-gro-list remains disabled) to reduce the overhead of syscalls and NEON decryption
+                # Keep pon0 GRO on (rx-gro-list off) to reduce the overhead of syscalls and NEON decryption
                 # for large flows entering the CPU proxy
                 ethtool -K pon0 gro on rx-gro-list off 2>/dev/null || true
             elif [ "$dev" = "eth0" ]; then
