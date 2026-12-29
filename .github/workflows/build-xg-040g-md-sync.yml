@@ -677,6 +677,9 @@ jobs:
             if [ -d "$source_root/.pc" ]; then
               cp -a "$source_root/.pc" "$destination/quilt-state"
             fi
+            if [ -f "$source_root/drivers/net/ethernet/airoha/airoha_eth.h" ]; then
+              cp "$source_root/drivers/net/ethernet/airoha/airoha_eth.h" "$destination/airoha_eth.h"
+            fi
           done < "$SNAPSHOT_DIR/source-paths.txt"
 
           if [ "$index" -eq 0 ]; then
@@ -707,6 +710,7 @@ jobs:
             net/netfilter/nf_flow_table_offload.c
             net/netfilter/nf_flow_table_ip.c
             drivers/net/ethernet/airoha/airoha_eth.c
+            drivers/net/ethernet/airoha/airoha_eth.h
             drivers/net/ethernet/airoha/airoha_ppe.c
             drivers/net/ethernet/airoha/airoha_regs.h
           )
@@ -728,6 +732,18 @@ jobs:
               fi
             done
           done < <(find build_dir -type d -name 'linux-6.18.67' -print 2>/dev/null)
+          tree_count="$tree_index"
+          if [ "$tree_count" -eq 0 ]; then
+            echo "No Linux 6.18.67 kernel tree found under build_dir" > "$SNAPSHOT_DIR/kernel-tree-not-found.txt"
+          fi
+          for tree_dest in "$SNAPSHOT_DIR"/kernel-tree-*; do
+            [ -d "$tree_dest" ] || continue
+            for required in net/netfilter/nf_flow_table_path.c drivers/net/ethernet/airoha/airoha_eth.h; do
+              if [ ! -s "$tree_dest/$required" ]; then
+                printf '[MISSING] %s (%s)\\n' "$required" "$(basename "$tree_dest")" >> "$SNAPSHOT_DIR/snapshot-missing-files.txt"
+              fi
+            done
+          done
           failing_patch="$(sed -n 's/^Applying \(.*\.patch\) using .*/\1/p' "$SNAPSHOT_DIR/target-linux-prepare.log" | tail -n 1)"
           if [ -n "$failing_patch" ] && [ -f "$failing_patch" ]; then
             cp "$failing_patch" "$SNAPSHOT_DIR/failing-patch.patch"
