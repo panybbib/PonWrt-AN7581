@@ -424,12 +424,12 @@ jobs:
             tree_index=$((tree_index + 1))
             tree_dest="$SNAPSHOT_DIR/kernel-tree-$tree_index"
             mkdir -p "$tree_dest"
-            printf '%s\\n' "$kernel_root" > "$tree_dest/original-root.txt"
+            printf '%s\n' "$kernel_root" > "$tree_dest/original-root.txt"
             for rel in "${KERNEL_FILES[@]}"; do
               if [ -f "$kernel_root/$rel" ]; then
                 mkdir -p "$tree_dest/$(dirname "$rel")"
                 cp "$kernel_root/$rel" "$tree_dest/$rel"
-                printf '[OK] %s\\n' "$rel" >> "$SNAPSHOT_DIR/snapshot-files.txt"
+                printf '[OK] %s\n' "$rel" >> "$SNAPSHOT_DIR/snapshot-files.txt"
               fi
               if [ -f "$kernel_root/$rel.rej" ]; then
                 mkdir -p "$tree_dest/$(dirname "$rel")"
@@ -438,7 +438,7 @@ jobs:
             done
             for required in net/netfilter/nf_flow_table_path.c drivers/net/ethernet/airoha/airoha_eth.h; do
               if [ ! -s "$tree_dest/$required" ]; then
-                printf '[MISSING] %s (kernel-tree-%s)\\n' "$required" "$tree_index" >> "$SNAPSHOT_DIR/snapshot-missing-files.txt"
+                printf '[MISSING] %s (kernel-tree-%s)\n' "$required" "$tree_index" >> "$SNAPSHOT_DIR/snapshot-missing-files.txt"
               fi
             done
           done < <(find build_dir -type d -name 'linux-6.18.60' -print 2>/dev/null)
