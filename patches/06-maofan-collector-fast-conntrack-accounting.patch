@@ -1,7 +1,7 @@
 --- a/usr/share/maofan/collector.uc
 +++ b/usr/share/maofan/collector.uc
-@@ -579,11 +579,14 @@
- 	let has_any_bytes = false;
+@@ -909,11 +909,14 @@
+ 	let saw_hw_offload = false;
  	let step_deltas = {};
  	let ct_canon_cache = {};
 -	let ct_canon = (ip) => {
@@ -16,20 +16,15 @@
  		let v = ct_canon_cache[ip];
  		if (v == null) {
  			v = canon_ip(ip);
-@@ -593,61 +596,82 @@
- 	};
- 	let line;
- 	while ((line = ct_file.read('line')) != null && length(line)) {
--		let tline = trim(line);
--		if (!length(tline))
-+		let p_s1 = index(line, 'src=');
-+		if (p_s1 < 0)
+@@ -928,58 +931,82 @@
  			continue;
+ 		if (!saw_hw_offload && index(tline, '[HW_OFFLOAD]') >= 0)
+ 			saw_hw_offload = true;
 -		let parts = split(tline, /\s+/);
 -		let plen = length(parts);
 -		if (plen < 12)
-+		let e_s1 = index(line, ' ', p_s1 + 4);
-+		if (e_s1 < 0)
++		let p_s1 = index(line, 'src=');
++		if (p_s1 < 0)
  			continue;
 -		let proto = parts[2];
 -		let s1 = null, d1 = null, sp1 = '', dp1 = '', b1 = null;
@@ -56,6 +51,9 @@
 -			}
 -		}
 -		if (b1 == null || b2 == null || !s1 || !d1)
++		let e_s1 = index(line, ' ', p_s1 + 4);
++		if (e_s1 < 0)
+ 			continue;
 +		let p_d1 = index(line, 'dst=', e_s1 + 1);
 +		if (p_d1 < 0)
 +			continue;
@@ -73,7 +71,7 @@
 +			continue;
 +		let p_b2 = index(line, 'bytes=', e_s2 + 1);
 +		if (p_b2 < 0)
- 			continue;
++			continue;
 +
  		has_any_bytes = true;
  
@@ -101,8 +99,8 @@
 -			tx = b2;
  		} else {
  			continue;
-+		}
-+
+ 		}
+ 
 +		let e_b1 = index(line, ' ', p_b1 + 6);
 +		if (e_b1 < 0)
 +			continue;
@@ -124,8 +122,8 @@
 +			let e_dp1 = index(line, ' ', p_dp1 + 6);
 +			if (e_dp1 > 0)
 +				dp1 = substr(line, p_dp1 + 6, e_dp1 - p_dp1 - 6);
- 		}
- 
++		}
++
 +		let i = index(line, ' ', 0);
 +		while (i >= 0 && substr(line, i, 1) == ' ') i++;
 +		i = index(line, ' ', i);
