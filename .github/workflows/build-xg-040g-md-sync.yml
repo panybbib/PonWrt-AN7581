@@ -740,7 +740,7 @@ jobs:
             [ -d "$tree_dest" ] || continue
             for required in net/netfilter/nf_flow_table_path.c drivers/net/ethernet/airoha/airoha_eth.h; do
               if [ ! -s "$tree_dest/$required" ]; then
-                printf '[MISSING] %s (%s)\\n' "$required" "$(basename "$tree_dest")" >> "$SNAPSHOT_DIR/snapshot-missing-files.txt"
+                printf '[MISSING] %s (%s)\n' "$required" "$(basename "$tree_dest")" >> "$SNAPSHOT_DIR/snapshot-missing-files.txt"
               fi
             done
           done
