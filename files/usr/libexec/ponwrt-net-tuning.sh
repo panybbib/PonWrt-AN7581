@@ -24,9 +24,9 @@ tune_netdev() {
             [ -w "/sys/devices/virtual/net/br-lan/brif/$dev/multicast_router" ] && \
                 echo 1 > "/sys/devices/virtual/net/br-lan/brif/$dev/multicast_router" 2>/dev/null || true
             if [ "$dev" = "pon0" ]; then
-                # Avoid oversized GRO aggregates in the PPPoE IPv6 software path.
-                # This does not disable PPE hardware forwarding.
-                ethtool -K pon0 gro off 2>/dev/null || true
+                # Keep pon0 GRO on (rx-gro-list off) to reduce the overhead of syscalls and NEON decryption
+                # for large flows entering the CPU proxy
+                ethtool -K pon0 gro on rx-gro-list off 2>/dev/null || true
             elif [ "$dev" = "eth0" ]; then
                 # GDM1/MT7530 STAG: use software RX checksum validation.
                 # Requires patch 952 (NETIF_F_RXCSUM feature handling).
