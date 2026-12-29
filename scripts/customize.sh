@@ -69,11 +69,12 @@ if [ ! -d "./package/luci-theme-footstrap" ]; then
     rm -rf "$tmp_theme"
 fi
 
-# 3.1 集成 MaoFan（猫点饭）v1.3.0 主题与仪表盘 (maofan-data + maofan-stun + luci-theme-maofan + luci-app-maofan)
-MAOFAN_COMMIT="721ab754242ca4e39cacb31aaa04b3aae6328709"
+# 3.1 集成 MaoFan（猫点饭）v1.3.5 主题与仪表盘 (maofan-data + maofan-stun + luci-theme-maofan + luci-app-maofan)
+# v1.3.5 adds maofan-screen for GL.iNet GL-VB7200BE; it is intentionally excluded on Nokia XG-040G-MD.
+MAOFAN_COMMIT="3de4a422ac5a512802bee6d0a44578afe6e663c2"
 MAOFAN_STAMP="./package/maofan-data/.maofan-commit"
 if [ ! -d "./package/maofan-data" ] || [ ! -d "./package/maofan-stun" ] || [ ! -d "./package/luci-theme-maofan" ] || [ ! -d "./package/luci-app-maofan" ] || [ "$(cat "$MAOFAN_STAMP" 2>/dev/null || true)" != "$MAOFAN_COMMIT" ]; then
-    echo "--> Importing huladabang/luci-theme-maofan@${MAOFAN_COMMIT} (v1.3.0) packages..."
+    echo "--> Importing huladabang/luci-theme-maofan@${MAOFAN_COMMIT} (v1.3.5) packages..."
     tmp_maofan="$(mktemp -d)"
     git clone --depth 1 https://github.com/huladabang/luci-theme-maofan.git "$tmp_maofan/maofan"
     if ! git -C "$tmp_maofan/maofan" cat-file -e "${MAOFAN_COMMIT}^{commit}" 2>/dev/null; then
