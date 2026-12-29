@@ -1,0 +1,73 @@
+diff --git a/net/netfilter/nf_flow_table_path.c b/net/netfilter/nf_flow_table_path.c
+index 8d1d6eb..23eeab4 100644
+--- a/net/netfilter/nf_flow_table_path.c
++++ b/net/netfilter/nf_flow_table_path.c
+@@ -6,10 +6,14 @@
+ #include <linux/netfilter.h>
+ #include <linux/spinlock.h>
+ #include <linux/etherdevice.h>
++#include <linux/if_bridge.h>
+ #include <linux/if_vlan.h>
+ #include <linux/ppp_defs.h>
+ #include <linux/netfilter/nf_conntrack_common.h>
+ #include <linux/netfilter/nf_tables.h>
++#if IS_REACHABLE(CONFIG_NET_DSA) && IS_REACHABLE(CONFIG_BRIDGE)
++#include <net/dsa.h>
++#endif
+ #include <net/ip.h>
+ #include <net/inet_dscp.h>
+ #include <net/netfilter/nf_tables.h>
+@@ -101,6 +105,41 @@ struct nft_forward_info {
+ 	enum flow_offload_xmit_type xmit_type;
+ };
+ 
++static bool
++nft_dev_path_dsa_untags_bridge_pvid(const struct net_device_path_stack *stack,
++				    const struct nft_forward_info *info, int i)
++{
++#if IS_REACHABLE(CONFIG_NET_DSA) && IS_REACHABLE(CONFIG_BRIDGE)
++	const struct net_device_path *path = &stack->path[i];
++	const struct net_device_path *dsa_path;
++	struct dsa_port *dp;
++	struct net_device *port;
++	u16 pvid;
++
++	if (i + 1 >= stack->num_paths)
++		return false;
++
++	dsa_path = &stack->path[i + 1];
++	if (dsa_path->type != DEV_PATH_DSA || !dsa_path->dev ||
++	    !info->num_encaps)
++		return false;
++
++	if (info->encap[info->num_encaps - 1].id != path->bridge.vlan_id ||
++	    info->encap[info->num_encaps - 1].proto != path->bridge.vlan_proto)
++		return false;
++
++	port = (struct net_device *)dsa_path->dev;
++	dp = dsa_port_from_netdev(port);
++	if (!dp || !dp->ds || !dp->ds->untag_vlan_aware_bridge_pvid)
++		return false;
++
++	return !br_vlan_get_pvid_rcu(port, &pvid) &&
++	       pvid == path->bridge.vlan_id;
++#else
++	return false;
++#endif
++}
++
+ static int nft_dev_path_info(const struct net_device_path_stack *stack,
+ 			     struct nft_forward_info *info,
+ 			     unsigned char *ha, struct nf_flowtable *flowtable)
+@@ -158,7 +197,10 @@ static int nft_dev_path_info(const struct net_device_path_stack *stack,
+ 				if (info->num_encaps == 0)
+ 					return -1;
+ 
+-				info->ingress_vlans |= BIT(info->num_encaps - 1);
++				if (nft_dev_path_dsa_untags_bridge_pvid(stack, info, i))
++					info->num_encaps--;
++				else
++					info->ingress_vlans |= BIT(info->num_encaps - 1);
+ 				break;
+ 			case DEV_PATH_BR_VLAN_KEEP_HW:
+ 				if (info->num_encaps >= NF_FLOW_TABLE_ENCAP_MAX) {
