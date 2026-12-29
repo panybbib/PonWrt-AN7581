@@ -3,7 +3,7 @@ set -euo pipefail
 
 # PonWrt Custom Package & Architecture Integration Script
 # Integrates:
-# - QWRT Recommended: Airoha PPE / EIP-93, CPUFreq, RAMFree, Diskman, TTYD, FileTransfer
+# - XG-040G-MD: Airoha PPE/NPU telemetry, RAMFree, Diskman, TTYD, FileTransfer
 # - QWRT Optional: Samba4, GecoosAC, WOL Ultra
 # - Kahen Essence: Temperature RPC (/sbin/tempinfo), Footstrap Theme, Clean Feeds
 # - LeoooChen Essence: Line-rate PPPoE / XG-PON offload & High Throughput Buffers
