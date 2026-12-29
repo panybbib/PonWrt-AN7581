@@ -655,13 +655,13 @@ jobs:
             echo "fuzz=unknown" >> "$GITHUB_OUTPUT"
           elif grep -q '^ZERO_FUZZ_AUDIT_MISS ' "$SNAPSHOT_DIR/target-linux-prepare.log"; then
             echo "[FAIL] One or more kernel patches still require fuzz; preserving full audit."
-            cp -a "$ZERO_FUZZ_AUDIT_DIR" "$SNAPSHOT_DIR/zero-fuzz-audit"
             printf 'fuzz=1\n' >> "$GITHUB_OUTPUT"
             prepare_status=86
           else
             printf 'fuzz=0\n' >> "$GITHUB_OUTPUT"
           fi
           set -e
+          cp -a "$ZERO_FUZZ_AUDIT_DIR" "$SNAPSHOT_DIR/zero-fuzz-audit"
           printf '%s\n' "$prepare_status" > "$SNAPSHOT_DIR/prepare-exit-status.txt"
 
           find build_dir -type f -path '*/drivers/net/ethernet/airoha/airoha_ppe.c' -print 2>/dev/null > "$SNAPSHOT_DIR/source-paths.txt" || true
