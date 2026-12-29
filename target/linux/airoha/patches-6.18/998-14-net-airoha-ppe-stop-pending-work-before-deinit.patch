@@ -1,25 +1,40 @@
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -784,2 +784,3 @@
+@@ -782,6 +782,7 @@
+ 	/* Protected by flow_offload_mutex; retains failed FOE removals. */
+ 	struct list_head pending_foe_flows;
  	struct delayed_work pending_foe_work;
 +	bool pending_foe_stopping;
  	struct airoha_ppe_smac_slot dynamic_smac[AIROHA_PPE_DYNAMIC_SMAC_COUNT];
+ 
+ 	struct reset_control_bulk_data rsts[AIROHA_MAX_NUM_RSTS];
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -1242,3 +1242,4 @@
+@@ -1237,7 +1237,8 @@
+ 						      pending_foe_work);
+ 
  	mutex_lock(&flow_offload_mutex);
 -	if (!list_empty(&eth->pending_foe_flows)) {
 +	if (!eth->pending_foe_stopping &&
 +	    !list_empty(&eth->pending_foe_flows)) {
  		airoha_ppe_retry_pending_flows(eth);
-@@ -1257,3 +1258,4 @@
+ 		if (!list_empty(&eth->pending_foe_flows))
+ 			schedule_delayed_work(&eth->pending_foe_work,
+@@ -1252,8 +1253,9 @@
+ 	lockdep_assert_held(&flow_offload_mutex);
+ 	if (list_empty(&e->pending_node))
  		list_add_tail(&e->pending_node, &eth->pending_foe_flows);
 -	schedule_delayed_work(&eth->pending_foe_work,
 -			      msecs_to_jiffies(1000));
 +	if (!eth->pending_foe_stopping)
 +		schedule_delayed_work(&eth->pending_foe_work,
 +				      msecs_to_jiffies(1000));
-@@ -1296,4 +1298,5 @@
+ }
+ 
+ void airoha_ppe_remove_egress_flows(struct airoha_gdm_dev *dev)
+@@ -1291,8 +1293,9 @@
+ 		list_del_init(&e->gc_node);
+ 		err = airoha_ppe_foe_flow_remove_entry(eth->ppe, e);
  		if (err) {
 -			pr_warn_ratelimited("airoha: failed to remove egress flow cookie %lx: %d\n",
 -					    e->cookie, err);
@@ -27,16 +42,22 @@
 +				"failed to invalidate egress FOE (cookie %lx): %d; deferring cleanup\n",
 +				e->cookie, err);
  			rhashtable_remove_fast(&eth->flow_table, &e->node,
---- a/drivers/net/ethernet/airoha/airoha_ppe.c
-+++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -2388,3 +2388,5 @@
+ 					       airoha_flow_table_params);
+ 			airoha_ppe_defer_flow_entry(eth, e);
+@@ -2313,7 +2316,9 @@
+ 
+ 	mutex_lock(&flow_offload_mutex);
  
 -	if (!eth->ppe->hw_initialized)
 +	if (eth->pending_foe_stopping)
 +		err = -ESHUTDOWN;
 +	else if (!eth->ppe->hw_initialized)
  		err = airoha_ppe_offload_setup(eth);
-@@ -2647,3 +2651,6 @@
+ 	if (!err)
+ 		err = airoha_ppe_flow_offload_cmd(eth, type_data);
+@@ -2573,7 +2578,10 @@
+ 	struct airoha_npu *npu;
+ 	bool was_initialized;
  
 -	/* The worker takes flow_offload_mutex; stop it before acquiring the lock. */
 +	/* Prevent new work before canceling; the worker also takes this mutex. */
@@ -44,3 +65,5 @@
 +	eth->pending_foe_stopping = true;
 +	mutex_unlock(&flow_offload_mutex);
  	cancel_delayed_work_sync(&eth->pending_foe_work);
+ 	mutex_lock(&flow_offload_mutex);
+ 
