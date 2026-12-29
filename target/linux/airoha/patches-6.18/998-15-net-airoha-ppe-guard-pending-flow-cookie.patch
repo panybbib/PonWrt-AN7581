@@ -1,0 +1,10 @@
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -1676,4 +1676,7 @@
+ 
+ 	airoha_ppe_retry_pending_flows(eth);
++	list_for_each_entry(e, &eth->pending_foe_flows, pending_node)
++		if (e->cookie == f->cookie)
++			return -EBUSY;
+ 
+ 	if (rhashtable_lookup(&eth->flow_table, &f->cookie,
