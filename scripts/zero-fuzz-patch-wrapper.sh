@@ -22,6 +22,10 @@ for ((i=0; i<${#args[@]}; i++)); do
 done
 mkdir -p "$AUDIT_ROOT"
 PATCH_SOURCE="${PATCH_SOURCE:-${QUILT_PATCH_FILE:-${QUILT_PATCH:-unknown}}}"
+if [[ "$PATCH_SOURCE" == "unknown" && -n "${ZERO_FUZZ_PREPARE_LOG:-}" && -f "$ZERO_FUZZ_PREPARE_LOG" ]]; then
+  PATCH_SOURCE="$(sed -n 's/^Applying \(.*\.patch\) using plaintext:.*$/\1/p' "$ZERO_FUZZ_PREPARE_LOG" | tail -n 1)"
+  PATCH_SOURCE="${PATCH_SOURCE:-unknown}"
+fi
 printf '%s\n' "$PATCH_SOURCE" >> "$AUDIT_ROOT/invocations.log"
 TMP_ENTRY="$(mktemp -d "${TMPDIR:-/tmp}/zero-fuzz-call.XXXXXX")"
 PATCH_FILE="$TMP_ENTRY/input.patch"
