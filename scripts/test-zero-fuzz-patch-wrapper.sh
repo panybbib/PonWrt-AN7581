@@ -93,10 +93,7 @@ cat > "$ROOT/from-log.patch" <<'PATCH'
 -old
 +new
 PATCH
-ZERO_FUZZ_AUDIT_DIR="$ROOT/audit-from-log" \\
-ZERO_FUZZ_REAL_PATCH=/usr/bin/patch \\
-ZERO_FUZZ_PREPARE_LOG="$ROOT/prepare.log" \\
-  "$WRAPPER" -f -p1 -d "$ROOT/src" < "$ROOT/from-log.patch" > "$ROOT/from-log.log" 2>&1
+ZERO_FUZZ_AUDIT_DIR="$ROOT/audit-from-log" ZERO_FUZZ_REAL_PATCH=/usr/bin/patch ZERO_FUZZ_PREPARE_LOG="$ROOT/prepare.log" "$WRAPPER" -f -p1 -d "$ROOT/src" < "$ROOT/from-log.patch" > "$ROOT/from-log.log" 2>&1
 grep -qx '/repo/target/linux/airoha/patches-6.18/sample.patch' "$ROOT/audit-from-log/invocations.log"
 
 echo "[OK] zero-fuzz wrapper strict pass, source attribution and rollback/fallback tests passed"
