@@ -456,4 +456,3 @@ index 491ec4b..9d96dba 100644
 +}
 +
 +struct airoha_ppe_dev *airoha_ppe_get_dev(struct device *dev)
-+
