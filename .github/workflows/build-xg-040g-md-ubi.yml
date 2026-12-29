@@ -53,6 +53,10 @@ jobs:
         # Assert the ccache compiler check remains a valid two-command sequence.
         run: |
           bash -n scripts/customize.sh
+          NPU_RPC_BACKEND=package/luci-app-airoha-npu/root/usr/libexec/rpcd/luci.airoha_npu
+          test -x "$NPU_RPC_BACKEND" || {
+            echo "::error::Airoha NPU rpcd backend must be tracked executable (mode 100755)"; exit 1;
+          }
           bash -n scripts/zero-fuzz-patch-wrapper.sh
           bash -n scripts/test-zero-fuzz-patch-wrapper.sh
           chmod +x scripts/zero-fuzz-patch-wrapper.sh scripts/test-zero-fuzz-patch-wrapper.sh
@@ -175,6 +179,9 @@ jobs:
       - name: Prepare custom packages
         run: |
           bash ./scripts/customize.sh
+          test -x package/luci-app-airoha-npu/root/usr/libexec/rpcd/luci.airoha_npu || {
+            echo "::error::Airoha NPU rpcd backend lost its executable bit during package preparation"; exit 1;
+          }
 
       - name: Verify Wi-Fi-free XG-040G-MD NPU baseline
         run: |

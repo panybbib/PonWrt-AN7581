@@ -52,6 +52,19 @@ else
     echo "[OK] luci-app-airoha-npu is present"
 fi
 
+# rpcd executes this handler directly; luci.mk copies root/ with mode preservation.
+NPU_RPC_BACKEND="./package/luci-app-airoha-npu/root/usr/libexec/rpcd/luci.airoha_npu"
+if [ ! -f "$NPU_RPC_BACKEND" ]; then
+    echo "::error::Airoha NPU rpcd backend is missing: $NPU_RPC_BACKEND" >&2
+    exit 1
+fi
+chmod 0755 "$NPU_RPC_BACKEND"
+test -x "$NPU_RPC_BACKEND" || {
+    echo "::error::Airoha NPU rpcd backend is not executable: $NPU_RPC_BACKEND" >&2
+    exit 1
+}
+echo "[OK] Airoha NPU rpcd backend is executable"
+
 # 2. 清理历史遗留 Momo 组件
 rm -rf ./package/luci-app-momo 2>/dev/null || true
 echo "[OK] Momo removed; proxy runtime packages are excluded from XG-040G-MD"
