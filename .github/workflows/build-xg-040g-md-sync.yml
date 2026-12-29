@@ -458,6 +458,15 @@ jobs:
             printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           fi
           make defconfig
+          # Keep the auto-generated APK distfeeds.list on the verified ImmortalWrt mirror.
+          EXPECTED_APK_REPO="https://mirror.nju.edu.cn/immortalwrt/snapshots"
+          grep -Fqx 'VERSION_REPO:=$(if $(VERSION_REPO),$(VERSION_REPO),https://mirror.nju.edu.cn/immortalwrt/snapshots)' include/version.mk || {
+            echo "::error::APK VERSION_REPO fallback does not match the verified NJU mirror"; exit 1;
+          }
+          if grep -q '^CONFIG_VERSION_REPO=' .config && ! grep -qx "CONFIG_VERSION_REPO=\"$EXPECTED_APK_REPO\"" .config; then
+            echo "::error::CONFIG_VERSION_REPO overrides the verified APK mirror"; exit 1;
+          fi
+          echo "[OK] APK distfeeds base URL is pinned to $EXPECTED_APK_REPO"
           # Native Airoha L2B: bridge rule producer and TC flower/BPF dependencies must survive defconfig.
           for package in bridger kmod-sched-core kmod-sched-flower kmod-sched-bpf kmod-sched-act-vlan libbpf libudebug; do
             if grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
