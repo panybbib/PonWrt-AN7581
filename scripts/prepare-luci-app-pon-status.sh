@@ -177,9 +177,27 @@ new_render = """\t\treturn E('div', { 'class': 'network-status-table' }, data.ma
 \t\t\t}, '光功率分级为参考阈值，实际告警范围以光模块规格书、线路预算及运营商要求为准。')
 \t\t]));
 """
-if old_render not in text:
-    raise SystemExit("render block changed")
-text = text.replace(old_render, new_render, 1)
+if old_render in text:
+    text = text.replace(old_render, new_render, 1)
+else:
+    # The pinned upstream revision now renders each PON line through renderBox()
+    # directly; retain that layout and add the responsive wrapper/note here.
+    current_render = """\t\treturn E('div', { 'class': 'network-status-table' }, data.map(renderBox));"""
+    responsive_render = """\t\tvar note = E('div', {
+\t\t\t'class': 'cbi-section-descr',
+\t\t\t'style': 'grid-column: 1 / -1; width: 100%; font-size: 12px; opacity: 0.75; margin-top: 8px'
+\t\t}, '光功率分级为参考阈值，实际告警范围以光模块规格书、线路预算及运营商要求为准。');
+
+\t\treturn E('div', {
+\t\t\t'class': 'network-status-table',
+\t\t\t'style': 'display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: stretch; width: 100%'
+\t\t}, data.map(renderBox).concat([note]));"""
+    if text.count(current_render) != 1:
+        raise SystemExit(
+            "unexpected upstream render() layout: "
+            f"legacy={text.count(old_render)}, current={text.count(current_render)}"
+        )
+    text = text.replace(current_render, responsive_render, 1)
 path.write_text(text, encoding="utf-8")
 PY
 
