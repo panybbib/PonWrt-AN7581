@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - XG-040G-MD-Sync
+      - test/pon0-pon-upstream-htb
+      - test/lan3-downstream-htb
   workflow_dispatch:
     inputs:
       编译缓存模式:
@@ -24,13 +26,13 @@ env:
   CCACHE_COMPILERCHECK: '%compiler% -dumpmachine; %compiler% -dumpversion'
   CCACHE_MAXSIZE: 4G
   CCACHE_DIR: ${{ github.workspace }}/.ccache
-  BUILD_CACHE_PREFIX: ponwrt-build-xg040gmd-sync
-  BUILD_REF: XG-040G-MD-Sync
+  BUILD_CACHE_PREFIX: ponwrt-build-xg040gmd-sync-${{ github.ref_name }}
+  BUILD_REF: ${{ github.ref_name }}
 
 jobs:
   build:
-    name: Build Nokia XG-040G-MD UBI (XG-040G-MD-Sync)
-    if: github.ref == 'refs/heads/XG-040G-MD-Sync'
+    name: Build Nokia XG-040G-MD UBI (${{ github.ref_name }})
+    if: github.ref == 'refs/heads/XG-040G-MD-Sync' || github.ref == 'refs/heads/test/pon0-pon-upstream-htb' || github.ref == 'refs/heads/test/lan3-downstream-htb'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     permissions:
@@ -46,7 +48,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: XG-040G-MD-Sync
+          ref: ${{ github.ref_name }}
 
       - name: Validate build preparation shell and embedded Python syntax
         run: |
@@ -983,7 +985,7 @@ jobs:
       - name: Upload Firmware Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PonWrt-XG-040G-MD-Sync
+          name: PonWrt-${{ github.ref_name }}
           path: output/*
           retention-days: 14
 
