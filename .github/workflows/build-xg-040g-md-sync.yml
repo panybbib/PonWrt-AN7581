@@ -458,6 +458,8 @@ jobs:
             printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> .config
           fi
           make defconfig
+          grep -qx 'CONFIG_PACKAGE_tc-full=y' .config || { echo '::error::tc-full missing after defconfig'; exit 1; }
+          echo '[OK] tc-full survives defconfig'
           # Keep the auto-generated APK distfeeds.list on the verified ImmortalWrt mirror.
           EXPECTED_APK_REPO="https://mirror.nju.edu.cn/immortalwrt/snapshots"
           grep -Fqx 'VERSION_REPO:=$(if $(VERSION_REPO),$(VERSION_REPO),https://mirror.nju.edu.cn/immortalwrt/snapshots)' include/version.mk || {
