@@ -341,6 +341,7 @@ jobs:
           if grep -qx 'CONFIG_PACKAGE_kmod-nf-flow=y' .config; then echo '[OK] kmod-nf-flow'; else echo '::error::kmod-nf-flow missing'; exit 1; fi
           if grep -qx 'CONFIG_PACKAGE_luci-app-hqos=y' .config; then echo '[OK] luci-app-hqos'; else echo '::error::luci-app-hqos missing after HQoS package staging'; exit 1; fi
           if grep -qx 'CONFIG_PACKAGE_kmod-sched-ets=y' .config; then echo '[OK] kmod-sched-ets'; else echo '::error::kmod-sched-ets missing; HQoS Airoha HTB/ETS dependency unresolved'; exit 1; fi
+          if grep -qx 'CONFIG_PACKAGE_tc-full=y' .config; then echo '[OK] tc-full'; else echo '::error::tc-full missing; traffic-control CLI is required for HTB/ETS/flower diagnostics'; exit 1; fi
 
       - name: Download package sources
         run: make download -j"$(nproc)"
