@@ -667,12 +667,12 @@ jobs:
           echo "PATCH=$PATCH"
           patch --version | head -n 1
           # The diagnostic runs before the normal Configure step. Create a noninteractive
-# baseline .config first so target/linux/prepare never invokes menuconfig.
-if [ ! -s .config ]; then
-  ./scripts/kconfig.pl + configs/an7581.config configs/release.config > .config
-  make defconfig
-fi
-make PATCH="$STRICT_PATCH_BIN/patch" target/linux/prepare V=s 2>&1 | tee "$SNAPSHOT_DIR/target-linux-prepare.log"
+          # baseline .config first so target/linux/prepare never invokes menuconfig.
+          if [ ! -s .config ]; then
+            ./scripts/kconfig.pl + configs/an7581.config configs/release.config > .config
+            make defconfig
+          fi
+          make PATCH="$STRICT_PATCH_BIN/patch" target/linux/prepare V=s 2>&1 | tee "$SNAPSHOT_DIR/target-linux-prepare.log"
           prepare_status=${PIPESTATUS[0]}
           if [ ! -s "$ZERO_FUZZ_AUDIT_DIR/invocations.log" ]; then
             echo "::error::Strict patch wrapper was not invoked by target/linux/prepare"
