@@ -170,12 +170,26 @@ old_render = """\t\tvar cards = data.map(function(item) {
 \t\t\t'style': 'display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: stretch; width: 100%'
 \t\t}, cards.concat([note]));
 """
-new_render = """\t\treturn E('div', { 'class': 'network-status-table' }, data.map(renderBox).concat([
-\t\t\tE('div', {
-\t\t\t\t'class': 'cbi-section-descr',
-\t\t\t\t'style': 'font-size: 12px; opacity: 0.75; margin-top: 8px'
-\t\t\t}, '光功率分级为参考阈值，实际告警范围以光模块规格书、线路预算及运营商要求为准。')
-\t\t]));
+new_render = """
+\t\tvar cards = data.map(function(item) {
+\t\t\tvar box = renderBox(item);
+\t\t\tif (box && box.style) {
+\t\t\t\tbox.style.setProperty('flex', '1 1 320px', 'important');
+\t\t\t\tbox.style.setProperty('min-width', '280px', 'important');
+\t\t\t\tbox.style.setProperty('max-width', '100%', 'important');
+\t\t\t\tbox.style.setProperty('width', 'auto', 'important');
+\t\t\t\tbox.style.setProperty('box-sizing', 'border-box', 'important');
+\t\t\t}
+\t\t\treturn box;
+\t\t});
+\t\tvar note = E('div', {
+\t\t\t'class': 'cbi-section-descr',
+\t\t\t'style': 'flex: 1 1 100%; width: 100%; box-sizing: border-box; font-size: 12px; opacity: 0.75; margin-top: 4px'
+\t\t}, '光功率分级为参考阈值，实际告警范围以光模块规格书、线路预算及运营商要求为准。');
+\t\treturn E('div', {
+\t\t\t'class': 'network-status-table pon-optics-layout',
+\t\t\t'style': 'display: flex !important; flex-direction: row !important; flex-wrap: wrap !important; align-items: stretch; gap: 12px; width: 100%; box-sizing: border-box'
+\t\t}, cards.concat([note]));
 """
 if old_render in text:
     text = text.replace(old_render, new_render, 1)
@@ -183,15 +197,27 @@ else:
     # The pinned upstream revision now renders each PON line through renderBox()
     # directly; retain that layout and add the responsive wrapper/note here.
     current_render = """\t\treturn E('div', { 'class': 'network-status-table' }, data.map(renderBox));"""
-    responsive_render = """\t\tvar note = E('div', {
+    responsive_render = """
+\t\tvar cards = data.map(function(item) {
+\t\t\tvar box = renderBox(item);
+\t\t\tif (box && box.style) {
+\t\t\t\tbox.style.setProperty('flex', '1 1 320px', 'important');
+\t\t\t\tbox.style.setProperty('min-width', '280px', 'important');
+\t\t\t\tbox.style.setProperty('max-width', '100%', 'important');
+\t\t\t\tbox.style.setProperty('width', 'auto', 'important');
+\t\t\t\tbox.style.setProperty('box-sizing', 'border-box', 'important');
+\t\t\t}
+\t\t\treturn box;
+\t\t});
+\t\tvar note = E('div', {
 \t\t\t'class': 'cbi-section-descr',
-\t\t\t'style': 'grid-column: 1 / -1; width: 100%; font-size: 12px; opacity: 0.75; margin-top: 8px'
+\t\t\t'style': 'flex: 1 1 100%; width: 100%; box-sizing: border-box; font-size: 12px; opacity: 0.75; margin-top: 4px'
 \t\t}, '光功率分级为参考阈值，实际告警范围以光模块规格书、线路预算及运营商要求为准。');
-
 \t\treturn E('div', {
-\t\t\t'class': 'network-status-table',
-\t\t\t'style': 'display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: stretch; width: 100%'
-\t\t}, data.map(renderBox).concat([note]));"""
+\t\t\t'class': 'network-status-table pon-optics-layout',
+\t\t\t'style': 'display: flex !important; flex-direction: row !important; flex-wrap: wrap !important; align-items: stretch; gap: 12px; width: 100%; box-sizing: border-box'
+\t\t}, cards.concat([note]));
+"""
     if text.count(current_render) != 1:
         raise SystemExit(
             "unexpected upstream render() layout: "
@@ -204,7 +230,8 @@ PY
 grep -Fq "title: 'ONU 光模块'" "$STATUS_VIEW" || die "ONU optics title update failed"
 grep -Fq "function numericField(frontend, field)" "$STATUS_VIEW" || die "finite numeric validation helper missing"
 grep -Fq "光功率分级为参考阈值" "$STATUS_VIEW" || die "optical threshold note missing"
-grep -Fq "grid-template-columns: repeat(auto-fit, minmax(150px, 1fr))" "$STATUS_VIEW" || die "ONU optics horizontal grid layout missing"
+grep -Fq "setProperty('flex', '1 1 320px', 'important')" "$STATUS_VIEW" || die "ONU optics card horizontal sizing missing"
+grep -Fq "display: flex !important" "$STATUS_VIEW" || die "ONU optics horizontal flex layout missing"
 
 if command -v node >/dev/null 2>&1; then
   node --check "$STATUS_VIEW"
