@@ -150,7 +150,25 @@ if old_temp not in text:
     raise SystemExit("tempStatePanel numeric read block changed")
 text = text.replace(old_temp, new_temp, 1)
 
-old_render = """\t\treturn E('div', { 'class': 'network-status-table' }, data.map(renderBox));
+old_render = """\t\tvar cards = data.map(function(item) {
+\t\t\tvar box = renderBox(item);
+
+\t\t\tif (box && box.style) {
+\t\t\t\tbox.style.minWidth = '0';
+\t\t\t\tbox.style.width = '100%';
+\t\t\t}
+
+\t\t\treturn box;
+\t\t});
+\t\tvar note = E('div', {
+\t\t\t'class': 'cbi-section-descr',
+\t\t\t'style': 'grid-column: 1 / -1; width: 100%; font-size: 12px; opacity: 0.75; margin-top: 4px'
+\t\t}, '光功率分级为参考阈值，实际告警范围以光模块规格书、线路预算及运营商要求为准。');
+
+\t\treturn E('div', {
+\t\t\t'class': 'network-status-table',
+\t\t\t'style': 'display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: stretch; width: 100%'
+\t\t}, cards.concat([note]));
 """
 new_render = """\t\treturn E('div', { 'class': 'network-status-table' }, data.map(renderBox).concat([
 \t\t\tE('div', {
@@ -168,6 +186,7 @@ PY
 grep -Fq "title: 'ONU 光模块'" "$STATUS_VIEW" || die "ONU optics title update failed"
 grep -Fq "function numericField(frontend, field)" "$STATUS_VIEW" || die "finite numeric validation helper missing"
 grep -Fq "光功率分级为参考阈值" "$STATUS_VIEW" || die "optical threshold note missing"
+grep -Fq "grid-template-columns: repeat(auto-fit, minmax(150px, 1fr))" "$STATUS_VIEW" || die "ONU optics horizontal grid layout missing"
 
 if command -v node >/dev/null 2>&1; then
   node --check "$STATUS_VIEW"
