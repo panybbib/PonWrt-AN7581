@@ -985,7 +985,7 @@ jobs:
       - name: Upload Firmware Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PonWrt-${{ github.ref_name }}
+          name: PonWrt-${{ github.run_number }}-lan3-downstream-htb
           path: output/*
           retention-days: 14
 
