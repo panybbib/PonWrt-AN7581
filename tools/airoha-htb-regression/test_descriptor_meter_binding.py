@@ -16,7 +16,6 @@ required = [
     "meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl)",
     "qid = airoha_qdma_get_txq(qdma, queue_mapping)",
     "FIELD_PREP(QDMA_ETH_TXMSG_METER_MASK, meter)",
-    "channel = FIELD_GET(AIROHA_PON_QDMA_TCONT_MASK, pon_tag)",
     "nboq = channel;",
     "return 0x7f;",
     "test_bit(channel, dev->qos_sq_bmap)",
