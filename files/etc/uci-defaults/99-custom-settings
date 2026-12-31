@@ -199,7 +199,7 @@ fi
 if [ -f /etc/config/cpufreq ]; then
     uci -q batch <<'UCIEOF'
 set cpufreq.cpufreq=settings
-set cpufreq.cpufreq.governor0='performance'
+set cpufreq.cpufreq.governor0='ondemand'
 set cpufreq.cpufreq.minfreq0='500000'
 set cpufreq.cpufreq.maxfreq0='1200000'
 set cpufreq.global=settings
