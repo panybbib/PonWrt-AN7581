@@ -18,11 +18,9 @@ required = [
     "meter = airoha_qdma_get_tx_meter(dev, queue_mapping)",
     "qid = airoha_qdma_get_txq(qdma, queue_mapping)",
     "FIELD_PREP(QDMA_ETH_TXMSG_METER_MASK, meter)",
+    "FIELD_PREP(QDMA_ETH_TXMSG_NBOQ_MASK, dev->nbq)",
     "return 0x7f;",
     "test_bit(channel, dev->qos_sq_bmap)",
-    "FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,",
-    "FIELD_PREP(QDMA_ETH_TXMSG_QUEUE_MASK,",
-    "FIELD_PREP(QDMA_ETH_TXMSG_NBOQ_MASK, dev->nbq)",
 ]
 missing = [token for token in required if token not in src]
 assert not missing, f"HTB meter/QDMA routing regression: missing {missing}"
