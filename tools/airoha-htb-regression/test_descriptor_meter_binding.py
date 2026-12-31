@@ -24,8 +24,8 @@ required = [
 missing = [token for token in required if token not in src]
 assert not missing, f"HTB meter/PON descriptor mapping regression: missing {missing}"
 
-assert "gwan_prepare_tx_message()" not in src, (
-    "patch must not refer to a non-existent gwan_prepare_tx_message() helper"
+assert "-\t\t * gwan_prepare_tx_message()" in src, (
+    "patch must remove the stale gwan_prepare_tx_message() reference"
 )
 print("PASS: HTB virtual queue selects meter; PON CHAN/NBOQ remain T-CONT")
 print("NOTE: silicon meter-index semantics and actual shaping require hardware validation.")
