@@ -1,0 +1,75 @@
+diff --git a/drivers/net/ethernet/airoha/airoha_eth.c b/drivers/net/ethernet/airoha/airoha_eth.c
+index 09b6278..b3e3931 100644
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -3065,6 +3065,32 @@ static u32 airoha_pon_select_flow(struct airoha_gdm_dev *dev,
+ 	return fallback ? fallback->tag : 0;
+ }
+ 
++/*
++ * HTB offload reserves virtual queues [AIROHA_NUM_TX_RING,
++ * AIROHA_NUM_TX_RING + AIROHA_NUM_QOS_CHANNELS).  The QDMA TX ring
++ * selection folds those virtual queues onto the normal TX rings, so keep
++ * the original skb queue mapping to select the matching egress TRTCM meter.
++ *
++ * PON CHAN/NBOQ are not HTB channel identifiers: they carry the T-CONT
++ * selected by the PON flow table.  The meter is an independent descriptor
++ * field and must not overwrite either PON field.
++ */
++static u8 airoha_qdma_get_tx_meter(struct airoha_gdm_dev *dev,
++				   u16 queue_mapping, bool pon_ctrl)
++{
++	u16 channel;
++
++	if (pon_ctrl || queue_mapping < AIROHA_NUM_TX_RING)
++		return 0x7f;
++
++	channel = queue_mapping - AIROHA_NUM_TX_RING;
++	if (channel >= AIROHA_NUM_QOS_CHANNELS ||
++	    !test_bit(channel, dev->qos_sq_bmap))
++		return 0x7f;
++
++	return channel;
++}
++
+ static netdev_tx_t airoha_dev_xmit_common(
+ 	struct sk_buff *skb, struct net_device *owner_netdev,
+ 	struct airoha_gdm_dev *dev,
+@@ -3083,11 +3109,14 @@ static netdev_tx_t airoha_dev_xmit_common(
+ 	dma_addr_t addr;
+ 	int i = 0, qid;
+ 	u16 index;
+-	u8 fport, nboq;
++	u8 fport, nboq, meter;
++	u16 queue_mapping;
+ 
+ 	rcu_read_lock();
+ 	qdma = rcu_dereference(dev->qdma);
+-	qid = airoha_qdma_get_txq(qdma, skb_get_queue_mapping(skb));
++	queue_mapping = skb_get_queue_mapping(skb);
++	meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl);
++	qid = airoha_qdma_get_txq(qdma, queue_mapping);
+ 
+ 	/* Reserve ring space before changing skb headers: BUSY must leave
+ 	 * the DSA tag intact for qdisc retry. Pull/COW can only reduce the
+@@ -3157,9 +3186,8 @@ static u32 airoha_pon_select_flow(struct airoha_gdm_dev *dev,
+ 		msg0 |= FIELD_PREP(QDMA_ETH_TXMSG_SP_TAG_MASK,
+ 				   FIELD_GET(AIROHA_PON_QDMA_GEM_MASK,
+ 					     pon_tag));
+-		/*
+-		 * CHAN and NBOQ carry the same T-CONT index for AN7581 PON;
+-		 * gwan_prepare_tx_message() writes both descriptor fields.
++		/* CHAN and NBOQ carry the PON T-CONT, independently of
++		 * the HTB meter selected from the skb's virtual TX queue.
+ 		 */
+ 		nboq = channel;
+ 	} else {
+@@ -3194,7 +3222,7 @@ static u32 airoha_pon_select_flow(struct airoha_gdm_dev *dev,
+ 	fport = airoha_get_fe_port(dev);
+ 	msg1 = FIELD_PREP(QDMA_ETH_TXMSG_NBOQ_MASK, nboq) |
+ 	       FIELD_PREP(QDMA_ETH_TXMSG_FPORT_MASK, fport) |
+-	       FIELD_PREP(QDMA_ETH_TXMSG_METER_MASK, 0x7f);
++	       FIELD_PREP(QDMA_ETH_TXMSG_METER_MASK, meter);
+ 	/* Initialize both PON transmit accounting groups to 0x1f. */
+ 	if (ctrl || pon)
+ 		msg1 |=
