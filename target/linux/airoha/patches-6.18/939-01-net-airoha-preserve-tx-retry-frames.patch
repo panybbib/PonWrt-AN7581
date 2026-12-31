@@ -11,11 +11,9 @@ upstream has moved dma_dev initialization to the declaration and added
 a blank line after the QDMA ring lock. No BQL policy is changed here.
 
 ---
-diff --git a/drivers/net/ethernet/airoha/airoha_eth.c b/drivers/net/ethernet/airoha/airoha_eth.c
-index 79367c3..5fe8abc 100644
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -2759,21 +2759,25 @@ static u16 airoha_dev_select_queue(struct net_device *netdev,
+@@ -2763,21 +2763,25 @@
  	return queue < netdev->num_tx_queues ? queue : 0;
  }
  
@@ -35,32 +33,31 @@ index 79367c3..5fe8abc 100644
  	if (dev->dsa_ptr->tag_ops->proto != DSA_TAG_PROTO_MTK)
  		return 0;
  
--	if (skb_cow_head(skb, 0))
--		return 0;
 +	if (!pskb_may_pull(skb, ETH_HLEN + MTK_HDR_LEN))
 +		return -EINVAL;
-+	if (skb_cow_head(skb, 0))
+ 	if (skb_cow_head(skb, 0))
+-		return 0;
 +		return -ENOMEM;
  
  	ehdr = (struct ethhdr *)skb->data;
  	tag = be16_to_cpu(ehdr->h_proto);
-@@ -2797,10 +2799,11 @@ static u32 airoha_get_dsa_tag(struct sk_buff *skb, struct net_device *dev)
+@@ -2801,10 +2805,11 @@
  		break;
  	}
  
 -	return tag;
 +	*result = tag;
  #else
--	return 0;
 +	*result = 0;
- #endif
-+	return 0;
++#endif
+ 	return 0;
+-#endif
  }
  
  int airoha_get_fe_port(struct airoha_gdm_dev *dev)
-@@ -2911,6 +2914,38 @@ static netdev_tx_t airoha_dev_xmit_common(
- 	qdma = rcu_dereference(dev->qdma);
- 	qid = airoha_qdma_get_txq(qdma, skb_get_queue_mapping(skb));
+@@ -2934,6 +2939,38 @@
+ 	meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl);
+ 	qid = airoha_qdma_get_txq(qdma, queue_mapping);
  
 +	/* Reserve ring space before changing skb headers: BUSY must leave
 +	 * the DSA tag intact for qdisc retry. Pull/COW can only reduce the
@@ -97,7 +94,7 @@ index 79367c3..5fe8abc 100644
  	pon_tag = READ_ONCE(dev->pon_qdma_tag);
  	if (ctrl) {
  		/* Control frames use dedicated OAM and OMCC descriptor mappings. */
-@@ -2935,7 +2967,7 @@ static netdev_tx_t airoha_dev_xmit_common(
+@@ -2958,7 +2995,7 @@
  			pon_tag = airoha_pon_select_flow(dev, skb);
  		if (!(pon_tag & AIROHA_PON_QDMA_VALID)) {
  			atomic64_inc(&dev->pon_stats.tx_no_mapping);
@@ -106,7 +103,7 @@ index 79367c3..5fe8abc 100644
  		}
  		channel = FIELD_GET(AIROHA_PON_QDMA_TCONT_MASK, pon_tag);
  		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
-@@ -2953,7 +2985,8 @@ static netdev_tx_t airoha_dev_xmit_common(
+@@ -2976,7 +3013,8 @@
  		 */
  		nboq = channel;
  	} else {
@@ -116,7 +113,7 @@ index 79367c3..5fe8abc 100644
  		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
  				  qid / AIROHA_NUM_QOS_QUEUES) |
  		       FIELD_PREP(QDMA_ETH_TXMSG_QUEUE_MASK,
-@@ -2969,7 +3002,7 @@ static netdev_tx_t airoha_dev_xmit_common(
+@@ -2992,7 +3030,7 @@
  	/* TSO: fill MSS info in tcp checksum field */
  	if (!ctrl && skb_is_gso(skb)) {
  		if (skb_cow_head(skb, 0))
@@ -125,7 +122,7 @@ index 79367c3..5fe8abc 100644
  
  		if (skb_shinfo(skb)->gso_type & (SKB_GSO_TCPV4 |
  						 SKB_GSO_TCPV6)) {
-@@ -2997,37 +3030,14 @@ static netdev_tx_t airoha_dev_xmit_common(
+@@ -3020,36 +3058,13 @@
  		if (skb_put_padto(skb, ETH_ZLEN)) {
  			atomic64_inc(&dev->pon_stats.tx_dropped);
  			owner_netdev->stats.tx_dropped++;
@@ -148,7 +145,7 @@ index 79367c3..5fe8abc 100644
 -	skb->dev = owner_netdev;
 -	txq = skb_get_tx_queue(owner_netdev, skb);
  	nr_frags = 1 + skb_shinfo(skb)->nr_frags;
- 
+-
 -	if (q->queued + nr_frags >= q->ndesc) {
 -		/* not enough space in the queue */
 -		if (pon_data)
@@ -160,7 +157,6 @@ index 79367c3..5fe8abc 100644
 -
 -		return NETDEV_TX_BUSY;
 -	}
--
+ 
  	e = list_first_entry(&q->tx_list, struct airoha_queue_entry,
  			     list);
- 	len = skb_headlen(skb);
