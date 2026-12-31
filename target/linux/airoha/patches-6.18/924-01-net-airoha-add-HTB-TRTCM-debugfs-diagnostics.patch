@@ -1,0 +1,559 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: PonWrt Project <noreply@github.com>
+Date: Thu, 31 Dec 2026 21:10:00 +0800
+Subject: [PATCH] net: airoha: add HTB/TRTCM and PON TX descriptor diagnostics
+
+Serialize indirect egress TRTCM transactions against diagnostic readback,
+retain HTB class parameters for inspection, and expose read-only debugfs
+snapshots for PON HTB/TRTCM state and the last TX descriptor written per ring.
+Record descriptor samples in the actual airoha_dev_xmit_common() path.
+
+The descriptor snapshot is a software shadow of the descriptor contents, not
+a hardware-consumption readback. TRTCM debugfs reads use the indirect read
+selector and never write meter configuration data. The getter writes only the
+indirect read selector; Commit/Peak data registers are not modified by debugfs.
+
+---
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -9,6 +9,7 @@
+ #include <linux/of_reserved_mem.h>
+ #include <linux/pcs/pcs.h>
+ #include <linux/platform_device.h>
++#include <linux/seq_file.h>
+ #include <linux/slab.h>
+ #include <linux/tcp.h>
+ #include <linux/u64_stats_sync.h>
+@@ -2091,6 +2092,7 @@
+ 	const char *res;
+ 
+ 	qdma->eth = eth;
++	mutex_init(&qdma->trtcm_lock);
+ 	res = devm_kasprintf(eth->dev, GFP_KERNEL, "qdma%d", id);
+ 	if (!res)
+ 		return -ENOMEM;
+@@ -3276,6 +3278,16 @@
+ 		e->dma_type = AIROHA_DMA_MAP_PAGE;
+ 	}
+ 	q->queued += i;
++	if (pon) {
++		/* q->lock serializes this diagnostic shadow with TX ring updates. */
++		q->tx_diag_seq++;
++		q->tx_diag_valid = true;
++		q->tx_diag_queue_mapping = queue_mapping;
++		q->tx_diag_meter = meter;
++		q->tx_diag_control = !!ctrl;
++		q->tx_diag_msg0 = msg0;
++		q->tx_diag_msg1 = msg1;
++	}
+ 	if (pon_data) {
+ 		u8 channel = FIELD_GET(QDMA_ETH_TXMSG_CHAN_MASK, msg0);
+ 
+@@ -3792,10 +3804,12 @@
+ 					bool enable, u32 enable_mask)
+ {
+ 	u32 val;
++	int err;
+ 
+-	if (airoha_qdma_get_trtcm_param(qdma, channel, addr, TRTCM_MISC_MODE,
+-					mode, &val, NULL))
+-		return -EINVAL;
++	err = airoha_qdma_get_trtcm_param(qdma, channel, addr,
++						 TRTCM_MISC_MODE, mode, &val, NULL);
++	if (err)
++		return err;
+ 
+ 	val = enable ? val | enable_mask : val & ~enable_mask;
+ 
+@@ -3811,9 +3825,10 @@
+ 	u32 val, config, tick, unit, rate, rate_frac;
+ 	int err;
+ 
+-	if (airoha_qdma_get_trtcm_param(qdma, channel, addr, TRTCM_MISC_MODE,
+-					mode, &config, NULL))
+-		return -EINVAL;
++	err = airoha_qdma_get_trtcm_param(qdma, channel, addr,
++						 TRTCM_MISC_MODE, mode, &config, NULL);
++	if (err)
++		return err;
+ 
+ 	val = airoha_qdma_rr(qdma, addr);
+ 	tick = FIELD_GET(INGRESS_FAST_TICK_MASK, val);
+@@ -3854,6 +3869,10 @@
+ 	int i, err;
+ 
+ 	qdma = airoha_qdma_deref(dev);
++	if (!qdma)
++		return -ENODEV;
++
++	mutex_lock(&qdma->trtcm_lock);
+ 	for (i = 0; i <= TRTCM_PEAK_MODE; i++) {
+ 		u32 mode_rate = i == TRTCM_PEAK_MODE ? ceil : rate;
+ 
+@@ -3861,16 +3880,18 @@
+ 						   REG_EGRESS_TRTCM_CFG, i,
+ 						   !!mode_rate, TRTCM_METER_MODE);
+ 		if (err)
+-			return err;
++			goto unlock;
+ 
+ 		err = airoha_qdma_set_trtcm_token_bucket(qdma, channel,
+ 							 REG_EGRESS_TRTCM_CFG,
+ 							 i, mode_rate, bucket_size);
+ 		if (err)
+-			return err;
++			goto unlock;
+ 	}
+-
+-	return 0;
++	err = 0;
++unlock:
++	mutex_unlock(&qdma->trtcm_lock);
++	return err;
+ }
+ 
+ static int airoha_tc_htb_modify_queue(struct net_device *dev,
+@@ -3879,6 +3900,7 @@
+ 	u32 channel = TC_H_MIN(opt->classid) % AIROHA_NUM_QOS_CHANNELS;
+ 	u32 rate = div_u64(opt->rate, 1000) << 3; /* kbps */
+ 	u32 ceil = div_u64(opt->ceil, 1000) << 3; /* kbps */
++	struct airoha_gdm_dev *gdm = netdev_priv(dev);
+ 	int err;
+ 
+ 	if (opt->parent_classid != TC_HTB_CLASSID_ROOT) {
+@@ -3887,6 +3909,14 @@
+ 	}
+ 
+ 	err = airoha_qdma_set_tx_rate_limit(dev, channel, rate, ceil, opt->quantum);
++	gdm->htb_diag[channel].last_error = err;
++	if (!err) {
++		gdm->htb_diag[channel].classid = opt->classid;
++		gdm->htb_diag[channel].rate = opt->rate;
++		gdm->htb_diag[channel].ceil = opt->ceil;
++		gdm->htb_diag[channel].quantum = opt->quantum;
++		gdm->htb_diag[channel].active = !!(rate || ceil);
++	}
+ 	if (err)
+ 		NL_SET_ERR_MSG_MOD(opt->extack,
+ 				   "failed configuring htb offload");
+@@ -3921,6 +3951,8 @@
+ 		if (err) {
+ 			airoha_qdma_set_tx_rate_limit(netdev, channel, 0, 0,
+ 						      opt->quantum);
++			dev->htb_diag[channel].active = false;
++			dev->htb_diag[channel].last_error = err;
+ 			NL_SET_ERR_MSG_MOD(opt->extack,
+ 					   "failed setting real_num_tx_queues");
+ 			goto error;
+@@ -4118,7 +4150,13 @@
+ 	int num_tx_queues = AIROHA_NUM_TX_RING;
+ 	struct airoha_qdma *qdma;
+ 
+-	airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);
++	dev->htb_diag[queue].last_error =
++		airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);
++	dev->htb_diag[queue].active = false;
++	dev->htb_diag[queue].classid = 0;
++	dev->htb_diag[queue].rate = 0;
++	dev->htb_diag[queue].ceil = 0;
++	dev->htb_diag[queue].quantum = 0;
+ 
+ 	qdma = airoha_qdma_deref(dev);
+ 	clear_bit(queue, qdma->qos_channel_map);
+@@ -4318,6 +4356,292 @@
+ 	}
+ }
+ 
++
++static int airoha_pon_debugfs_release(struct inode *inode, struct file *file)
++{
++	struct seq_file *seq = file->private_data;
++	struct net_device *netdev = seq ? seq->private : NULL;
++	int err = single_release(inode, file);
++
++	if (netdev)
++		dev_put(netdev);
++
++	return err;
++}
++
++static int airoha_pon_htb_show(struct seq_file *seq, void *unused)
++{
++	struct net_device *netdev = seq->private;
++	struct airoha_gdm_dev *dev = netdev_priv(netdev);
++	struct airoha_qdma *qdma;
++	u32 global_cfg;
++	int channel, mode, err;
++
++	rtnl_lock();
++	if (!READ_ONCE(dev->debugfs_live)) {
++		err = -ENODEV;
++		goto out_rtnl;
++	}
++	if (!test_bit(AIROHA_DEV_F_PON, &dev->flags)) {
++		err = -EOPNOTSUPP;
++		goto out_rtnl;
++	}
++	qdma = airoha_qdma_deref(dev);
++	if (!qdma || !qdma->regs) {
++		err = -ENODEV;
++		goto out_rtnl;
++	}
++
++	/* The getter writes the indirect read selector, never meter data. */
++	mutex_lock(&qdma->trtcm_lock);
++	global_cfg = airoha_qdma_rr(qdma, REG_EGRESS_TRTCM_CFG);
++	seq_printf(seq, "netdev: %s\n", netdev->name);
++	seq_printf(seq, "qdma: %td\n", qdma - &dev->eth->qdma[0]);
++	seq_printf(seq, "num_tx_queues: %u\n", netdev->num_tx_queues);
++	seq_printf(seq, "real_num_tx_queues: %u\n", netdev->real_num_tx_queues);
++	seq_printf(seq, "qos_sq_bmap: 0x%lx\n", *dev->qos_sq_bmap);
++	seq_printf(seq, "egress_trtcm_cfg: 0x%08x\n", global_cfg);
++	seq_printf(seq, "fast_tick: %u\n",
++		   FIELD_GET(EGRESS_FAST_TICK_MASK, global_cfg));
++	seq_printf(seq, "slow_tick_ratio: %u\n",
++		   FIELD_GET(EGRESS_SLOW_TICK_RATIO_MASK, global_cfg));
++
++	for (channel = 0; channel < AIROHA_NUM_QOS_CHANNELS; channel++) {
++		struct airoha_htb_diag_channel *diag = &dev->htb_diag[channel];
++		u32 misc[2] = {}, token[2] = {}, bucket[2] = {};
++		bool allocated = test_bit(channel, dev->qos_sq_bmap);
++
++		if (!allocated && !diag->active && !diag->last_error)
++			continue;
++
++		seq_printf(seq, "channel_%d:\n", channel);
++		seq_printf(seq, "  allocated: %u\n", allocated);
++		seq_printf(seq, "  active: %u\n", diag->active);
++		seq_printf(seq, "  classid: 0x%08x\n", diag->classid);
++		seq_printf(seq, "  rate_bytes_per_sec: %llu\n",
++			   (unsigned long long)diag->rate);
++		seq_printf(seq, "  ceil_bytes_per_sec: %llu\n",
++			   (unsigned long long)diag->ceil);
++		seq_printf(seq, "  quantum: %u\n", diag->quantum);
++		seq_printf(seq, "  virtual_qid: %u\n", AIROHA_NUM_TX_RING + channel);
++		seq_printf(seq, "  physical_tx_ring: %u\n", channel);
++		seq_printf(seq, "  meter_group: %u\n", QDMA_METER_GROUP(channel));
++		seq_printf(seq, "  meter_index: %u\n", QDMA_METER_IDX(channel));
++		seq_printf(seq, "  last_config_error: %d\n", diag->last_error);
++
++		for (mode = TRTCM_COMMIT_MODE; mode <= TRTCM_PEAK_MODE; mode++) {
++			err = airoha_qdma_get_trtcm_param(qdma, channel,
++				REG_EGRESS_TRTCM_CFG, TRTCM_MISC_MODE, mode,
++				&misc[mode], NULL);
++			if (!err)
++				err = airoha_qdma_get_trtcm_param(qdma, channel,
++					REG_EGRESS_TRTCM_CFG, TRTCM_TOKEN_RATE_MODE,
++					mode, &token[mode], NULL);
++			if (!err)
++				err = airoha_qdma_get_trtcm_param(qdma, channel,
++					REG_EGRESS_TRTCM_CFG,
++					TRTCM_BUCKETSIZE_SHIFT_MODE, mode,
++					&bucket[mode], NULL);
++			seq_printf(seq, "  %s:\n",
++				   mode == TRTCM_COMMIT_MODE ? "commit" : "peak");
++			if (err) {
++				seq_printf(seq, "    read_error: %d\n", err);
++				continue;
++			}
++			seq_printf(seq, "    misc_raw: 0x%08x\n", misc[mode]);
++			seq_printf(seq, "    meter_enabled: %u\n",
++				   !!(misc[mode] & TRTCM_METER_MODE));
++			seq_printf(seq, "    packet_mode: %u\n",
++				   !!(misc[mode] & TRTCM_PKT_MODE));
++			seq_printf(seq, "    tick_select: %u\n",
++				   !!(misc[mode] & TRTCM_TICK_SEL));
++			seq_printf(seq, "    token_rate_raw: 0x%08x\n", token[mode]);
++			seq_printf(seq, "    bucket_shift_raw: 0x%08x\n", bucket[mode]);
++		}
++	}
++	mutex_unlock(&qdma->trtcm_lock);
++	err = 0;
++out_rtnl:
++	rtnl_unlock();
++	return err;
++}
++
++static int airoha_pon_tx_desc_show(struct seq_file *seq, void *unused)
++{
++	struct net_device *netdev = seq->private;
++	struct airoha_gdm_dev *dev = netdev_priv(netdev);
++	struct airoha_qdma *qdma;
++	int ring, err = 0;
++
++	rtnl_lock();
++	if (!READ_ONCE(dev->debugfs_live)) {
++		err = -ENODEV;
++		goto out_rtnl;
++	}
++	if (!test_bit(AIROHA_DEV_F_PON, &dev->flags)) {
++		err = -EOPNOTSUPP;
++		goto out_rtnl;
++	}
++	qdma = airoha_qdma_deref(dev);
++	if (!qdma) {
++		err = -ENODEV;
++		goto out_rtnl;
++	}
++
++	seq_printf(seq, "netdev: %s\n", netdev->name);
++	seq_printf(seq, "sample_source: driver_descriptor_shadow\n");
++	seq_printf(seq, "hardware_consumption_readback: 0\n");
++	for (ring = 0; ring < ARRAY_SIZE(qdma->q_tx); ring++) {
++		struct airoha_queue *q = &qdma->q_tx[ring];
++		u64 sample_seq;
++		u16 mapping;
++		u8 meter;
++		u32 msg0, msg1;
++		bool valid, control;
++
++		spin_lock_bh(&q->lock);
++		valid = q->tx_diag_valid;
++		sample_seq = q->tx_diag_seq;
++		mapping = q->tx_diag_queue_mapping;
++		meter = q->tx_diag_meter;
++		control = q->tx_diag_control;
++		msg0 = q->tx_diag_msg0;
++		msg1 = q->tx_diag_msg1;
++		spin_unlock_bh(&q->lock);
++
++		if (!valid)
++			continue;
++		seq_printf(seq, "ring_%d:\n", ring);
++		seq_printf(seq, "  sample_seq: %llu\n",
++			   (unsigned long long)sample_seq);
++		seq_printf(seq, "  queue_mapping: %u\n", mapping);
++		seq_printf(seq, "  virtual_qid: %u\n", mapping);
++		seq_printf(seq, "  physical_ring: %d\n", ring);
++		seq_printf(seq, "  pon_control: %u\n", control);
++		seq_printf(seq, "  msg0: 0x%08x\n", msg0);
++		seq_printf(seq, "  msg1: 0x%08x\n", msg1);
++		seq_printf(seq, "  chan: %u\n",
++			   FIELD_GET(QDMA_ETH_TXMSG_CHAN_MASK, msg0));
++		seq_printf(seq, "  queue: %u\n",
++			   FIELD_GET(QDMA_ETH_TXMSG_QUEUE_MASK, msg0));
++		seq_printf(seq, "  sp_tag: %u\n",
++			   FIELD_GET(QDMA_ETH_TXMSG_SP_TAG_MASK, msg0));
++		seq_printf(seq, "  nboq: %u\n",
++			   FIELD_GET(QDMA_ETH_TXMSG_NBOQ_MASK, msg1));
++		seq_printf(seq, "  meter: %u\n",
++			   FIELD_GET(QDMA_ETH_TXMSG_METER_MASK, msg1));
++		seq_printf(seq, "  meter_expected: %u\n", meter);
++		seq_printf(seq, "  meter_matches: %u\n",
++			   FIELD_GET(QDMA_ETH_TXMSG_METER_MASK, msg1) == meter);
++	}
++out_rtnl:
++	rtnl_unlock();
++	return err;
++}
++
++static int airoha_pon_htb_open(struct inode *inode, struct file *file)
++{
++	struct net_device *netdev = inode->i_private;
++	int err;
++
++	if (!netdev)
++		return -ENODEV;
++	dev_hold(netdev);
++	err = single_open(file, airoha_pon_htb_show, netdev);
++	if (err)
++		dev_put(netdev);
++	return err;
++}
++
++static int airoha_pon_tx_desc_open(struct inode *inode, struct file *file)
++{
++	struct net_device *netdev = inode->i_private;
++	int err;
++
++	if (!netdev)
++		return -ENODEV;
++	dev_hold(netdev);
++	err = single_open(file, airoha_pon_tx_desc_show, netdev);
++	if (err)
++		dev_put(netdev);
++	return err;
++}
++
++static int airoha_pon_debugfs_release(struct inode *inode, struct file *file)
++{
++	struct seq_file *seq = file->private_data;
++	struct net_device *netdev = seq ? seq->private : NULL;
++	int err = single_release(inode, file);
++
++	if (netdev)
++		dev_put(netdev);
++	return err;
++}
++
++static const struct file_operations airoha_pon_htb_fops = {
++	.owner = THIS_MODULE,
++	.open = airoha_pon_htb_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = airoha_pon_debugfs_release,
++};
++
++static const struct file_operations airoha_pon_tx_desc_fops = {
++	.owner = THIS_MODULE,
++	.open = airoha_pon_tx_desc_open,
++	.read = seq_read,
++	.llseek = seq_lseek,
++	.release = airoha_pon_debugfs_release,
++};
++
++static void airoha_pon_debugfs_init(struct net_device *netdev)
++{
++	struct airoha_gdm_dev *dev = netdev_priv(netdev);
++
++	if (!test_bit(AIROHA_DEV_F_PON, &dev->flags) ||
++	    !dev->eth->debugfs_dir)
++		return;
++	dev->debugfs_dir = debugfs_create_dir(netdev->name,
++					      dev->eth->debugfs_dir);
++	if (IS_ERR_OR_NULL(dev->debugfs_dir)) {
++		dev->debugfs_dir = NULL;
++		return;
++	}
++	WRITE_ONCE(dev->debugfs_live, true);
++	debugfs_create_file("htb", 0444, dev->debugfs_dir, netdev,
++			    &airoha_pon_htb_fops);
++	debugfs_create_file("tx_desc", 0444, dev->debugfs_dir, netdev,
++			    &airoha_pon_tx_desc_fops);
++}
++
++static void airoha_pon_debugfs_remove(struct airoha_gdm_dev *dev)
++{
++	/* Drain an in-flight show() before QDMA resources are torn down. */
++	rtnl_lock();
++	WRITE_ONCE(dev->debugfs_live, false);
++	rtnl_unlock();
++	debugfs_remove_recursive(dev->debugfs_dir);
++	dev->debugfs_dir = NULL;
++}
++
++static void airoha_pon_debugfs_remove_all(struct airoha_eth *eth)
++{
++	int i, j;
++
++	for (i = 0; i < ARRAY_SIZE(eth->ports); i++) {
++		struct airoha_gdm_port *port = eth->ports[i];
++
++		if (!port)
++			continue;
++		for (j = 0; j < ARRAY_SIZE(port->devs); j++) {
++			if (port->devs[j])
++				airoha_pon_debugfs_remove(port->devs[j]);
++		}
++	}
++	debugfs_remove_recursive(eth->debugfs_dir);
++	eth->debugfs_dir = NULL;
++}
++
+ static const struct net_device_ops airoha_netdev_ops = {
+ 	.ndo_init		= airoha_dev_init,
+ 	.ndo_open		= airoha_dev_open,
+@@ -4973,6 +5297,10 @@
+ {
+ 	int i;
+ 
++	eth->debugfs_dir = debugfs_create_dir(dev_name(eth->dev), NULL);
++	if (IS_ERR_OR_NULL(eth->debugfs_dir))
++		eth->debugfs_dir = NULL;
++
+ 	for (i = 0; i < ARRAY_SIZE(eth->ports); i++) {
+ 		struct airoha_gdm_port *port = eth->ports[i];
+ 		int j;
+@@ -4990,6 +5318,7 @@
+ 			err = register_netdev(netdev_from_priv(dev));
+ 			if (err)
+ 				return err;
++			airoha_pon_debugfs_init(netdev_from_priv(dev));
+ 		}
+ 	}
+ 
+@@ -5096,6 +5425,7 @@
+ 	return 0;
+ 
+ error_napi_stop:
++	airoha_pon_debugfs_remove_all(eth);
+ 	for (i = 0; i < ARRAY_SIZE(eth->qdma); i++) {
+ 		airoha_qdma_stop_napi(&eth->qdma[i]);
+ 		airoha_qdma_tx_cleanup(&eth->qdma[i]);
+@@ -5126,6 +5456,7 @@
+ 	}
+ 	airoha_hw_cleanup(eth);
+ error_netdev_free:
++	debugfs_remove_recursive(eth->debugfs_dir);
+ 	free_netdev(eth->napi_dev);
+ 	platform_set_drvdata(pdev, NULL);
+ 
+@@ -5137,6 +5468,7 @@
+ 	struct airoha_eth *eth = platform_get_drvdata(pdev);
+ 	int i;
+ 
++	airoha_pon_debugfs_remove_all(eth);
+ 	for (i = 0; i < ARRAY_SIZE(eth->qdma); i++) {
+ 		airoha_qdma_stop_napi(&eth->qdma[i]);
+ 		airoha_qdma_tx_cleanup(&eth->qdma[i]);
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -229,6 +229,15 @@
+ 	struct sk_buff *skb;
+ 
+ 	struct list_head tx_list;
++
++	/* Last PON TX descriptor written to this physical ring; q->lock protects it. */
++	u64 tx_diag_seq;
++	u16 tx_diag_queue_mapping;
++	u8 tx_diag_meter;
++	bool tx_diag_valid;
++	bool tx_diag_control;
++	u32 tx_diag_msg0;
++	u32 tx_diag_msg1;
+ };
+ 
+ struct airoha_tx_irq_queue {
+@@ -636,6 +645,9 @@
+ 	struct airoha_queue q_rx[AIROHA_NUM_RX_RING];
+ 
+ 	DECLARE_BITMAP(qos_channel_map, AIROHA_NUM_QOS_CHANNELS);
++
++	/* Serialize indirect TRTCM parameter transactions and debugfs snapshots. */
++	struct mutex trtcm_lock;
+ };
+ 
+ enum airoha_dev_flags {
+@@ -688,12 +700,24 @@
+ 	u32 last_rx_msg1;
+ };
+ 
++struct airoha_htb_diag_channel {
++	u32 classid;
++	u64 rate;
++	u64 ceil;
++	u32 quantum;
++	int last_error;
++	bool active;
++};
++
+ struct airoha_gdm_dev {
+ 	struct airoha_qdma __rcu *qdma;
+ 	struct airoha_gdm_port *port;
+ 	struct airoha_eth *eth;
+ 
+ 	DECLARE_BITMAP(qos_sq_bmap, AIROHA_NUM_QOS_CHANNELS);
++	struct airoha_htb_diag_channel htb_diag[AIROHA_NUM_QOS_CHANNELS];
++	struct dentry *debugfs_dir;
++	bool debugfs_live;
+ 	struct {
+ 		u32 cpu_tx_packets;
+ 		u32 fwd_tx_packets;
+@@ -778,6 +802,7 @@
+ 	struct airoha_npu __rcu *npu;
+ 
+ 	struct airoha_ppe *ppe;
++	struct dentry *debugfs_dir;
+ 	struct rhashtable flow_table;
+ 	/* Protected by flow_offload_mutex; retains failed FOE removals. */
+ 	struct list_head pending_foe_flows;

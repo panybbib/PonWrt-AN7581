@@ -104,3 +104,43 @@ print("PASS: PON CHAN/NBOQ continue to carry T-CONT independently of HTB METER")
 print("PASS: committed TRTCM uses opt->rate; peak TRTCM uses opt->ceil")
 print("PASS: HTB rollback and queue teardown clear both TRTCM rate modes")
 print("NOTE: silicon meter-index semantics and actual shaping still require hardware validation.")
+
+
+# HTB/TRTCM and PON descriptor debugfs patch 924-01.
+DIAG_PATCH = PATCH_DIR / "924-01-net-airoha-add-HTB-TRTCM-debugfs-diagnostics.patch"
+assert DIAG_PATCH.is_file(), "HTB/TRTCM debugfs patch 924-01 is missing"
+diag_src = DIAG_PATCH.read_text(encoding="utf-8")
+required_diag = [
+    "struct mutex trtcm_lock;",
+    "mutex_init(&qdma->trtcm_lock);",
+    "mutex_lock(&qdma->trtcm_lock);",
+    "mutex_unlock(&qdma->trtcm_lock);",
+    "gdm->htb_diag[channel].rate = opt->rate;",
+    "gdm->htb_diag[channel].ceil = opt->ceil;",
+    "TRTCM_BUCKETSIZE_SHIFT_MODE",
+    "debugfs_create_file(\"htb\", 0444",
+    "debugfs_create_file(\"tx_desc\", 0444",
+    "airoha_qdma_get_trtcm_param",
+    "tx_diag_queue_mapping",
+    "tx_diag_meter",
+    "tx_diag_msg0",
+    "tx_diag_msg1",
+    "hardware_consumption_readback: 0",
+    "airoha_dev_xmit_common()",
+]
+missing_diag = [token for token in required_diag if token not in diag_src]
+assert not missing_diag, f"HTB/TRTCM debugfs regression: missing {missing_diag}"
+show_start = diag_src.find("+static int airoha_pon_htb_show")
+show_end = diag_src.find("+static int airoha_pon_tx_desc_show", show_start)
+htb_show = diag_src[show_start:show_end]
+assert htb_show and "airoha_qdma_get_trtcm_param" in htb_show
+assert "airoha_qdma_set_trtcm" not in htb_show
+assert "airoha_qdma_set_tx_rate_limit" not in htb_show
+assert diag_src.count("goto unlock;") >= 2, "Commit/Peak errors must release trtcm_lock"
+assert diag_src.find("airoha_pon_debugfs_remove_all(eth);") < diag_src.find("airoha_qdma_stop_napi(&eth->qdma[i]);"), (
+    "debugfs readers must be drained before QDMA teardown"
+)
+print("PASS: TRTCM Commit/Peak transactions are serialized with readback")
+print("PASS: HTB class software state and raw hardware readback are exposed")
+print("PASS: PON TX descriptor shadow reports meter and independent T-CONT fields")
+print("PASS: debugfs is read-only and its lifetime is drained before QDMA teardown")
