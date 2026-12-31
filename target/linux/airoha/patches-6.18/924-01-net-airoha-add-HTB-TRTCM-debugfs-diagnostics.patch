@@ -162,7 +162,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  
  	qdma = airoha_qdma_deref(dev);
  	clear_bit(queue, qdma->qos_channel_map);
-@@ -4134,6 +4172,292 @@
+@@ -4134,6 +4172,282 @@
  	default:
  		return -EOPNOTSUPP;
  	}
@@ -379,16 +379,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
 +	return err;
 +}
 +
-+static int airoha_pon_debugfs_release(struct inode *inode, struct file *file)
-+{
-+	struct seq_file *seq = file->private_data;
-+	struct net_device *netdev = seq ? seq->private : NULL;
-+	int err = single_release(inode, file);
-+
-+	if (netdev)
-+		dev_put(netdev);
-+	return err;
-+}
+
 +
 +static const struct file_operations airoha_pon_htb_fops = {
 +	.owner = THIS_MODULE,
@@ -455,7 +446,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  }
  
  static const struct net_device_ops airoha_netdev_ops = {
-@@ -4727,6 +5051,10 @@
+@@ -4727,6 +5041,10 @@
  {
  	int i;
  
@@ -466,7 +457,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	for (i = 0; i < ARRAY_SIZE(eth->ports); i++) {
  		struct airoha_gdm_port *port = eth->ports[i];
  		int j;
-@@ -4744,6 +5072,7 @@
+@@ -4744,6 +5062,7 @@
  			err = register_netdev(netdev_from_priv(dev));
  			if (err)
  				return err;
@@ -474,7 +465,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  		}
  	}
  
-@@ -4850,6 +5179,7 @@
+@@ -4850,6 +5169,7 @@
  	return 0;
  
  error_napi_stop:
@@ -482,7 +473,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	for (i = 0; i < ARRAY_SIZE(eth->qdma); i++) {
  		airoha_qdma_stop_napi(&eth->qdma[i]);
  		airoha_qdma_tx_cleanup(&eth->qdma[i]);
-@@ -4880,6 +5210,7 @@
+@@ -4880,6 +5200,7 @@
  	}
  	airoha_hw_cleanup(eth);
  error_netdev_free:
@@ -490,7 +481,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	free_netdev(eth->napi_dev);
  	platform_set_drvdata(pdev, NULL);
  
-@@ -4891,6 +5222,7 @@
+@@ -4891,6 +5212,7 @@
  	struct airoha_eth *eth = platform_get_drvdata(pdev);
  	int i;
  

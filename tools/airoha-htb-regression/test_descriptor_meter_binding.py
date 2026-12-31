@@ -130,6 +130,9 @@ required_diag = [
 ]
 missing_diag = [token for token in required_diag if token not in diag_src]
 assert not missing_diag, f"HTB/TRTCM debugfs regression: missing {missing_diag}"
+assert diag_src.count("static int airoha_pon_debugfs_release(") == 1, (
+    "924-01 must define the shared debugfs release helper exactly once"
+)
 show_start = diag_src.find("+static int airoha_pon_htb_show")
 show_end = diag_src.find("+static int airoha_pon_tx_desc_show", show_start)
 htb_show = diag_src[show_start:show_end]
