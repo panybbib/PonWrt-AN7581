@@ -451,7 +451,7 @@ Signed-off-by: pbs05 <27010143+pbs05@users.noreply.github.com>
  	struct airoha_queue_entry *e;
  	struct airoha_qdma *qdma;
  	struct netdev_queue *txq;
-@@ -2640,24 +2905,71 @@ static netdev_tx_t airoha_dev_xmit(struct sk_buff *skb,
+@@ -2640,25 +2905,71 @@ static netdev_tx_t airoha_dev_xmit(struct sk_buff *skb,
  	dma_addr_t addr;
  	int i = 0, qid;
 -	u16 index;
@@ -461,6 +461,7 @@ Signed-off-by: pbs05 <27010143+pbs05@users.noreply.github.com>
  
  	rcu_read_lock();
  	qdma = rcu_dereference(dev->qdma);
+-	qid = airoha_qdma_get_txq(qdma, skb_get_queue_mapping(skb));
 +	queue_mapping = skb_get_queue_mapping(skb);
 +	meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl);
 +	qid = airoha_qdma_get_txq(qdma, queue_mapping);
@@ -1029,7 +1030,7 @@ Signed-off-by: pbs05 <27010143+pbs05@users.noreply.github.com>
  	/* Serialize netdev_tx_completed_queue() calls per TX queue during
 --- a/drivers/net/ethernet/airoha/airoha_regs.h
 +++ b/drivers/net/ethernet/airoha/airoha_regs.h
-@@ -902,7 +902,14 @@
+@@ -902,6 +902,13 @@
  #define QDMA_ETH_TXMSG_ACNT_G0_MASK	GENMASK(5, 0)	/* 0x3f do not count */
  
  /* RX MSG0 */
