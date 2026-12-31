@@ -29,6 +29,10 @@ assert not missing, f"HTB meter/PON routing regression: missing {missing}"
 
 assert any("FIELD_PREP(QDMA_ETH_TXMSG_METER_MASK, meter)" in line for line in added)
 assert any("meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl)" in line for line in added)
+assert "-\tqid = airoha_qdma_get_txq(qdma, skb_get_queue_mapping(skb));" in src.splitlines(), (
+    "PON TX refactor must explicitly replace the pre-existing queue lookup before selecting meter"
+)
+assert "@@ -902,6 +902,13 @@" in src, "RX descriptor register hunk counts must be exact"
 assert not (ROOT / "target/linux/airoha/patches-6.18/194-01-net-airoha-bind-htb-meter-to-tx-descriptor.patch").exists(), (
     "standalone early TX patch must remain removed; meter selection belongs after PON TX refactor"
 )
