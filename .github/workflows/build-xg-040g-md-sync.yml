@@ -6,6 +6,7 @@ on:
       - XG-040G-MD-Sync
       - test/pon0-pon-upstream-htb
       - test/lan3-downstream-htb
+      - fix/pon0-htb-meter-descriptor
   workflow_dispatch:
     inputs:
       编译缓存模式:
@@ -32,7 +33,7 @@ env:
 jobs:
   build:
     name: Build Nokia XG-040G-MD UBI (${{ github.ref_name }})
-    if: github.ref == 'refs/heads/XG-040G-MD-Sync' || github.ref == 'refs/heads/test/pon0-pon-upstream-htb' || github.ref == 'refs/heads/test/lan3-downstream-htb'
+    if: github.ref == 'refs/heads/XG-040G-MD-Sync' || github.ref == 'refs/heads/test/pon0-pon-upstream-htb' || github.ref == 'refs/heads/test/lan3-downstream-htb' || github.ref == 'refs/heads/fix/pon0-htb-meter-descriptor'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     permissions:
@@ -63,6 +64,7 @@ jobs:
           bash scripts/test-zero-fuzz-patch-wrapper.sh
           python3 -m py_compile scripts/report-package-sizes.py scripts/rebuild-zero-fuzz-patches.py
           python3 scripts/test-rebuild-zero-fuzz-patches.py
+          python3 tools/airoha-htb-regression/test_descriptor_meter_binding.py
           bash -n scripts/prepare-package-scan.sh
           perl -c scripts/feeds
           grep -Fq 'system("bash", "./scripts/prepare-package-scan.sh")' scripts/feeds || {
