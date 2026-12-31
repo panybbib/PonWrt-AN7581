@@ -4,15 +4,34 @@
 The meter selection is integrated into the PON TX refactor patch (922), so
 patch application order cannot let an earlier standalone TX edit conflict
 with the subsequent airoha_dev_xmit_common() conversion.
+
+The HTB rate/ceil programming is carried by patch 923-01 and is checked here
+so the committed and peak TRTCM buckets cannot silently regress to one rate.
 """
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / "target/linux/airoha/patches-6.18/922-net-airoha-add-AN7581-PON-data-and-control-paths.patch"
-src = PATCH.read_text(encoding="utf-8")
-added = [line[1:] for line in src.splitlines() if line.startswith("+") and not line.startswith("+++")]
+PATCH_DIR = ROOT / "target/linux/airoha/patches-6.18"
+TX_PATCH = PATCH_DIR / "922-net-airoha-add-AN7581-PON-data-and-control-paths.patch"
+RATE_PATCH = PATCH_DIR / "923-01-net-airoha-use-htb-ceil-for-peak-trtcm.patch"
 
-required = [
+
+def added_lines(path: Path) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    return [line[1:] for line in text.splitlines()
+            if line.startswith("+") and not line.startswith("+++")]
+
+
+def removed_lines(path: Path) -> list[str]:
+    text = path.read_text(encoding="utf-8")
+    return [line[1:] for line in text.splitlines()
+            if line.startswith("-") and not line.startswith("---")]
+
+
+# TX descriptor meter binding and PON T-CONT separation.
+tx_src = TX_PATCH.read_text(encoding="utf-8")
+tx_added = added_lines(TX_PATCH)
+required_tx = [
     "static u8 airoha_qdma_get_tx_meter",
     "queue_mapping = skb_get_queue_mapping(skb)",
     "meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl)",
@@ -24,18 +43,64 @@ required = [
     "return 0x7f;",
     "test_bit(channel, dev->qos_sq_bmap)",
 ]
-missing = [token for token in required if token not in src]
-assert not missing, f"HTB meter/PON routing regression: missing {missing}"
-
-assert any("FIELD_PREP(QDMA_ETH_TXMSG_METER_MASK, meter)" in line for line in added)
-assert any("meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl)" in line for line in added)
-assert "-\tqid = airoha_qdma_get_txq(qdma, skb_get_queue_mapping(skb));" in src.splitlines(), (
+missing_tx = [token for token in required_tx if token not in tx_src]
+assert not missing_tx, f"HTB meter/PON routing regression: missing {missing_tx}"
+assert any("FIELD_PREP(QDMA_ETH_TXMSG_METER_MASK, meter)" in line
+           for line in tx_added)
+assert any("meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl)" in line
+           for line in tx_added)
+assert "-\tqid = airoha_qdma_get_txq(qdma, skb_get_queue_mapping(skb));" in tx_src.splitlines(), (
     "PON TX refactor must explicitly replace the pre-existing queue lookup before selecting meter"
 )
-assert "@@ -902,6 +902,13 @@" in src, "RX descriptor register hunk counts must be exact"
-assert not (ROOT / "target/linux/airoha/patches-6.18/194-01-net-airoha-bind-htb-meter-to-tx-descriptor.patch").exists(), (
+assert "@@ -902,6 +902,13 @@" in tx_src, "RX descriptor register hunk counts must be exact"
+assert not (PATCH_DIR / "194-01-net-airoha-bind-htb-meter-to-tx-descriptor.patch").exists(), (
     "standalone early TX patch must remain removed; meter selection belongs after PON TX refactor"
 )
+
+# HTB committed/peak rate programming.
+assert RATE_PATCH.is_file(), "HTB rate/ceil patch 923-01 is missing"
+rate_src = RATE_PATCH.read_text(encoding="utf-8")
+rate_added = added_lines(RATE_PATCH)
+rate_removed = removed_lines(RATE_PATCH)
+required_rate_added = [
+    "int channel, u32 rate, u32 ceil,",
+    "u32 mode_rate = i == TRTCM_PEAK_MODE ? ceil : rate;",
+    "!!mode_rate, TRTCM_METER_MODE);",
+    "i, mode_rate, bucket_size);",
+    "u32 ceil = div_u64(opt->ceil, 1000) << 3; /* kbps */",
+    "airoha_qdma_set_tx_rate_limit(dev, channel, rate, ceil, opt->quantum);",
+    "airoha_qdma_set_tx_rate_limit(netdev, channel, 0, 0,",
+    "airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);",
+]
+missing_rate = [token for token in required_rate_added
+                if not any(token in line for line in rate_added)]
+assert not missing_rate, f"HTB rate/ceil regression: missing added lines {missing_rate}"
+required_rate_removed = [
+    "int channel, u32 rate,",
+    "!!rate, TRTCM_METER_MODE);",
+    "i, rate, bucket_size);",
+    "airoha_qdma_set_tx_rate_limit(dev, channel, rate, opt->quantum);",
+    "airoha_qdma_set_tx_rate_limit(netdev, channel, 0,",
+    "airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0);",
+]
+missing_removed = [token for token in required_rate_removed
+                   if not any(token in line for line in rate_removed)]
+assert not missing_removed, f"HTB rate/ceil regression: missing replaced lines {missing_removed}"
+
+# Guard the semantic distinction explicitly: commit gets rate, peak gets ceil.
+assert "i == TRTCM_PEAK_MODE ? ceil : rate" in rate_src
+assert "TRTCM_PEAK_MODE" in rate_src
+assert "opt->ceil" in rate_src
+assert "opt->rate" in rate_src
+assert "mode_rate" in rate_src
+assert "ceil, opt->quantum" in rate_src
+
+# Both meter modes share bucket sizing, but use independent rate values.
+assert sum("i, mode_rate, bucket_size);" in line for line in rate_added) == 1
+assert sum("!!mode_rate, TRTCM_METER_MODE);" in line for line in rate_added) == 1
+
 print("PASS: HTB queue mapping selects descriptor METER in the PON TX refactor")
-print("PASS: PON CHAN/NBOQ continue to carry T-CONT independently of HTB meter")
+print("PASS: PON CHAN/NBOQ continue to carry T-CONT independently of HTB METER")
+print("PASS: committed TRTCM uses opt->rate; peak TRTCM uses opt->ceil")
+print("PASS: HTB rollback and queue teardown clear both TRTCM rate modes")
 print("NOTE: silicon meter-index semantics and actual shaping still require hardware validation.")
