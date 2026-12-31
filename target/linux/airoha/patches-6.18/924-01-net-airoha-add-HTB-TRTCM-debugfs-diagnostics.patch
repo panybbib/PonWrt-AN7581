@@ -24,7 +24,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  #include <linux/slab.h>
  #include <linux/tcp.h>
  #include <linux/u64_stats_sync.h>
-@@ -2091,6 +2092,7 @@
+@@ -1949,6 +1950,7 @@
  	const char *res;
  
  	qdma->eth = eth;
@@ -32,7 +32,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	res = devm_kasprintf(eth->dev, GFP_KERNEL, "qdma%d", id);
  	if (!res)
  		return -ENOMEM;
-@@ -3276,6 +3278,16 @@
+@@ -3094,6 +3096,16 @@
  		e->dma_type = AIROHA_DMA_MAP_PAGE;
  	}
  	q->queued += i;
@@ -49,15 +49,16 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	if (pon_data) {
  		u8 channel = FIELD_GET(QDMA_ETH_TXMSG_CHAN_MASK, msg0);
  
-@@ -3792,10 +3804,12 @@
+@@ -3610,10 +3622,12 @@
  					bool enable, u32 enable_mask)
  {
  	u32 val;
-+	int err;
- 
+-
 -	if (airoha_qdma_get_trtcm_param(qdma, channel, addr, TRTCM_MISC_MODE,
 -					mode, &val, NULL))
 -		return -EINVAL;
++	int err;
++
 +	err = airoha_qdma_get_trtcm_param(qdma, channel, addr,
 +						 TRTCM_MISC_MODE, mode, &val, NULL);
 +	if (err)
@@ -65,7 +66,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  
  	val = enable ? val | enable_mask : val & ~enable_mask;
  
-@@ -3811,9 +3825,10 @@
+@@ -3629,9 +3643,10 @@
  	u32 val, config, tick, unit, rate, rate_frac;
  	int err;
  
@@ -79,7 +80,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  
  	val = airoha_qdma_rr(qdma, addr);
  	tick = FIELD_GET(INGRESS_FAST_TICK_MASK, val);
-@@ -3854,6 +3869,10 @@
+@@ -3672,6 +3687,10 @@
  	int i, err;
  
  	qdma = airoha_qdma_deref(dev);
@@ -90,7 +91,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	for (i = 0; i <= TRTCM_PEAK_MODE; i++) {
  		u32 mode_rate = i == TRTCM_PEAK_MODE ? ceil : rate;
  
-@@ -3861,16 +3880,18 @@
+@@ -3679,16 +3698,18 @@
  						   REG_EGRESS_TRTCM_CFG, i,
  						   !!mode_rate, TRTCM_METER_MODE);
  		if (err)
@@ -102,10 +103,11 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  							 i, mode_rate, bucket_size);
  		if (err)
 -			return err;
-+			goto unlock;
- 	}
+-	}
 -
 -	return 0;
++			goto unlock;
++	}
 +	err = 0;
 +unlock:
 +	mutex_unlock(&qdma->trtcm_lock);
@@ -113,7 +115,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  }
  
  static int airoha_tc_htb_modify_queue(struct net_device *dev,
-@@ -3879,6 +3900,7 @@
+@@ -3697,6 +3718,7 @@
  	u32 channel = TC_H_MIN(opt->classid) % AIROHA_NUM_QOS_CHANNELS;
  	u32 rate = div_u64(opt->rate, 1000) << 3; /* kbps */
  	u32 ceil = div_u64(opt->ceil, 1000) << 3; /* kbps */
@@ -121,7 +123,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	int err;
  
  	if (opt->parent_classid != TC_HTB_CLASSID_ROOT) {
-@@ -3887,6 +3909,14 @@
+@@ -3705,6 +3727,14 @@
  	}
  
  	err = airoha_qdma_set_tx_rate_limit(dev, channel, rate, ceil, opt->quantum);
@@ -136,7 +138,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	if (err)
  		NL_SET_ERR_MSG_MOD(opt->extack,
  				   "failed configuring htb offload");
-@@ -3921,6 +3951,8 @@
+@@ -3739,6 +3769,8 @@
  		if (err) {
  			airoha_qdma_set_tx_rate_limit(netdev, channel, 0, 0,
  						      opt->quantum);
@@ -145,7 +147,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  			NL_SET_ERR_MSG_MOD(opt->extack,
  					   "failed setting real_num_tx_queues");
  			goto error;
-@@ -4118,7 +4150,13 @@
+@@ -3936,7 +3968,13 @@
  	int num_tx_queues = AIROHA_NUM_TX_RING;
  	struct airoha_qdma *qdma;
  
@@ -160,10 +162,12 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  
  	qdma = airoha_qdma_deref(dev);
  	clear_bit(queue, qdma->qos_channel_map);
-@@ -4318,6 +4356,292 @@
+@@ -4134,6 +4172,292 @@
+ 	default:
+ 		return -EOPNOTSUPP;
  	}
- }
- 
++}
++
 +
 +static int airoha_pon_debugfs_release(struct inode *inode, struct file *file)
 +{
@@ -448,12 +452,10 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
 +	}
 +	debugfs_remove_recursive(eth->debugfs_dir);
 +	eth->debugfs_dir = NULL;
-+}
-+
+ }
+ 
  static const struct net_device_ops airoha_netdev_ops = {
- 	.ndo_init		= airoha_dev_init,
- 	.ndo_open		= airoha_dev_open,
-@@ -4973,6 +5297,10 @@
+@@ -4727,6 +5051,10 @@
  {
  	int i;
  
@@ -464,7 +466,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	for (i = 0; i < ARRAY_SIZE(eth->ports); i++) {
  		struct airoha_gdm_port *port = eth->ports[i];
  		int j;
-@@ -4990,6 +5318,7 @@
+@@ -4744,6 +5072,7 @@
  			err = register_netdev(netdev_from_priv(dev));
  			if (err)
  				return err;
@@ -472,7 +474,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  		}
  	}
  
-@@ -5096,6 +5425,7 @@
+@@ -4850,6 +5179,7 @@
  	return 0;
  
  error_napi_stop:
@@ -480,7 +482,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	for (i = 0; i < ARRAY_SIZE(eth->qdma); i++) {
  		airoha_qdma_stop_napi(&eth->qdma[i]);
  		airoha_qdma_tx_cleanup(&eth->qdma[i]);
-@@ -5126,6 +5456,7 @@
+@@ -4880,6 +5210,7 @@
  	}
  	airoha_hw_cleanup(eth);
  error_netdev_free:
@@ -488,7 +490,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	free_netdev(eth->napi_dev);
  	platform_set_drvdata(pdev, NULL);
  
-@@ -5137,6 +5468,7 @@
+@@ -4891,6 +5222,7 @@
  	struct airoha_eth *eth = platform_get_drvdata(pdev);
  	int i;
  
@@ -498,7 +500,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  		airoha_qdma_tx_cleanup(&eth->qdma[i]);
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -229,6 +229,15 @@
+@@ -228,6 +228,15 @@
  	struct sk_buff *skb;
  
  	struct list_head tx_list;
@@ -514,7 +516,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  };
  
  struct airoha_tx_irq_queue {
-@@ -636,6 +645,9 @@
+@@ -586,6 +595,9 @@
  	struct airoha_queue q_rx[AIROHA_NUM_RX_RING];
  
  	DECLARE_BITMAP(qos_channel_map, AIROHA_NUM_QOS_CHANNELS);
@@ -524,7 +526,7 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  };
  
  enum airoha_dev_flags {
-@@ -688,12 +700,24 @@
+@@ -638,12 +650,24 @@
  	u32 last_rx_msg1;
  };
  
@@ -549,11 +551,11 @@ indirect read selector; Commit/Peak data registers are not modified by debugfs.
  	struct {
  		u32 cpu_tx_packets;
  		u32 fwd_tx_packets;
-@@ -778,6 +802,7 @@
+@@ -727,6 +751,7 @@
  	struct airoha_npu __rcu *npu;
  
  	struct airoha_ppe *ppe;
 +	struct dentry *debugfs_dir;
  	struct rhashtable flow_table;
- 	/* Protected by flow_offload_mutex; retains failed FOE removals. */
- 	struct list_head pending_foe_flows;
+ 
+ 	struct reset_control_bulk_data rsts[AIROHA_MAX_NUM_RSTS];

@@ -1,8 +1,6 @@
-diff --git a/drivers/net/ethernet/airoha/airoha_eth.h b/drivers/net/ethernet/airoha/airoha_eth.h
-index c05218b..f5d295e 100644
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -309,6 +309,13 @@ enum {
+@@ -318,6 +318,13 @@
  
  #define AIROHA_FOE_MAC_SMAC_ID		GENMASK(20, 16)
  #define AIROHA_FOE_MAC_PPPOE_ID		GENMASK(15, 0)
@@ -16,7 +14,7 @@ index c05218b..f5d295e 100644
  
  #define AIROHA_FOE_MAC_WDMA_QOS		GENMASK(15, 12)
  #define AIROHA_FOE_MAC_WDMA_BAND	BIT(11)
-@@ -550,6 +557,11 @@ enum airoha_flow_entry_type {
+@@ -559,6 +566,11 @@
  	FLOW_TYPE_L2_SUBFLOW,
  };
  
@@ -28,7 +26,7 @@ index c05218b..f5d295e 100644
  struct airoha_flow_table_entry {
  	union {
  		struct hlist_node list; /* PPE L3 flow entry */
-@@ -573,6 +585,8 @@ struct airoha_flow_table_entry {
+@@ -582,6 +594,8 @@
  	 */
  	struct airoha_gdm_dev *egress_dev;
  	struct list_head gc_node;
@@ -37,19 +35,17 @@ index c05218b..f5d295e 100644
  
  	/* Must be last --ends in a flexible-array member. */
  	struct airoha_foe_entry data;
-@@ -762,6 +776,7 @@ struct airoha_eth {
- 
+@@ -787,6 +801,7 @@
  	struct airoha_ppe *ppe;
+ 	struct dentry *debugfs_dir;
  	struct rhashtable flow_table;
 +	struct airoha_ppe_smac_slot dynamic_smac[AIROHA_PPE_DYNAMIC_SMAC_COUNT];
  
  	struct reset_control_bulk_data rsts[AIROHA_MAX_NUM_RSTS];
  	struct reset_control_bulk_data *xsi_rsts;
-diff --git a/drivers/net/ethernet/airoha/airoha_ppe.c b/drivers/net/ethernet/airoha/airoha_ppe.c
-index 5d8f556..4d20f25 100644
 --- a/drivers/net/ethernet/airoha/airoha_ppe.c
 +++ b/drivers/net/ethernet/airoha/airoha_ppe.c
-@@ -470,10 +470,35 @@ airoha_ppe_resolve_bridge_port(struct net_device *netdev,
+@@ -467,10 +467,35 @@
  	return slave_dev;
  }
  
@@ -81,13 +77,14 @@ index 5d8f556..4d20f25 100644
 +
  static u8 airoha_ppe_get_lan_smac_id(struct airoha_eth *eth,
 -				     const u8 *h_source, bool sync_updmem)
-+				     const u8 *h_source)
- {
+-{
 -	struct airoha_gdm_dev *fallback_dev = NULL;
++				     const u8 *h_source)
++{
  	u8 fallback_id = 0xf;
  	int i, j;
  
-@@ -491,28 +516,107 @@ static u8 airoha_ppe_get_lan_smac_id(struct airoha_eth *eth,
+@@ -488,26 +513,105 @@
  				continue;
  
  			gdm_netdev = netdev_from_priv(dev);
@@ -102,8 +99,9 @@ index 5d8f556..4d20f25 100644
 +			if (ether_addr_equal(gdm_netdev->dev_addr, h_source))
  				return port->id;
 -			}
- 
+-
 -			if (fallback_id == 0xf) {
++
 +			if (fallback_id == 0xf)
  				fallback_id = port->id;
 -				fallback_dev = dev;
@@ -115,8 +113,8 @@ index 5d8f556..4d20f25 100644
 -		airoha_ppe_init_upd_mem(fallback_dev, h_source);
 -
  	return fallback_id;
- }
- 
++}
++
 +static u8 airoha_ppe_get_gdm_smac_id(struct airoha_eth *eth,
 +				     const u8 *h_source)
 +{
@@ -201,12 +199,10 @@ index 5d8f556..4d20f25 100644
 +	if (!--slot->refcount)
 +		eth_zero_addr(slot->addr);
 +	e->smac_id = AIROHA_PPE_SMAC_ID_INVALID;
-+}
-+
+ }
+ 
  static int airoha_ppe_foe_entry_prepare(struct airoha_eth *eth,
- 					struct airoha_foe_entry *hwe,
- 					struct net_device *netdev, int type,
-@@ -627,22 +731,18 @@ static int airoha_ppe_foe_entry_prepare(struct airoha_eth *eth,
+@@ -624,22 +728,18 @@
  				val |= FIELD_PREP(AIROHA_FOE_IB2_NBQ, channel);
  
  			if (!is_bridge && type != PPE_PKT_TYPE_BRIDGE) {
@@ -237,7 +233,7 @@ index 5d8f556..4d20f25 100644
  			}
  		}
  	}
-@@ -1149,6 +1249,7 @@ void airoha_ppe_remove_egress_flows(struct airoha_gdm_dev *dev)
+@@ -1146,6 +1246,7 @@
  		}
  		rhashtable_remove_fast(&eth->flow_table, &e->node,
  				       airoha_flow_table_params);
@@ -245,7 +241,7 @@ index 5d8f556..4d20f25 100644
  		kfree(e);
  	}
  }
-@@ -1701,8 +1802,23 @@ static int airoha_ppe_flow_offload_replace(struct airoha_eth *eth,
+@@ -1629,8 +1730,23 @@
  		return -ENOMEM;
  
  	INIT_LIST_HEAD(&e->gc_node);
@@ -269,7 +265,7 @@ index 5d8f556..4d20f25 100644
  	memcpy(&e->data, &hwe, sizeof(e->data));
  
  	err = airoha_ppe_foe_flow_commit_entry(eth->ppe, e);
-@@ -1721,6 +1837,7 @@ remove_foe_entry:
+@@ -1649,6 +1765,7 @@
  	if (err)
  		return err;
  free_entry:
@@ -277,7 +273,7 @@ index 5d8f556..4d20f25 100644
  	kfree(e);
  
  	return err;
-@@ -1744,6 +1861,7 @@ static int airoha_ppe_flow_offload_destroy(struct airoha_eth *eth,
+@@ -1672,6 +1789,7 @@
  	}
  	rhashtable_remove_fast(&eth->flow_table, &e->node,
  			       airoha_flow_table_params);
@@ -285,7 +281,7 @@ index 5d8f556..4d20f25 100644
  	kfree(e);
  
  	return 0;
-@@ -2319,28 +2437,7 @@ static void airoha_ppe_check_skb_reason(struct airoha_ppe_dev *dev,
+@@ -2247,28 +2365,7 @@
  
  void airoha_ppe_init_upd_mem(struct airoha_gdm_dev *dev, const u8 *addr)
  {
