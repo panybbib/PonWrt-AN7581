@@ -52,7 +52,7 @@ index 09b6278..b3e3931 100644
  
  	/* Reserve ring space before changing skb headers: BUSY must leave
  	 * the DSA tag intact for qdisc retry. Pull/COW can only reduce the
-@@ -3157,9 +3186,8 @@ static u32 airoha_pon_select_flow(struct airoha_gdm_dev *dev,
+@@ -3157,9 +3186,8 @@ static netdev_tx_t airoha_dev_xmit_common(
  		msg0 |= FIELD_PREP(QDMA_ETH_TXMSG_SP_TAG_MASK,
  				   FIELD_GET(AIROHA_PON_QDMA_GEM_MASK,
  					     pon_tag));
@@ -64,7 +64,7 @@ index 09b6278..b3e3931 100644
  		 */
  		nboq = channel;
  	} else {
-@@ -3194,7 +3222,7 @@ static u32 airoha_pon_select_flow(struct airoha_gdm_dev *dev,
+@@ -3194,7 +3222,7 @@ static netdev_tx_t airoha_dev_xmit_common(
  	fport = airoha_get_fe_port(dev);
  	msg1 = FIELD_PREP(QDMA_ETH_TXMSG_NBOQ_MASK, nboq) |
  	       FIELD_PREP(QDMA_ETH_TXMSG_FPORT_MASK, fport) |
