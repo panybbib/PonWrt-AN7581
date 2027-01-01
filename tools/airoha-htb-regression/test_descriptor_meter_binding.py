@@ -130,7 +130,10 @@ required_diag = [
 ]
 missing_diag = [token for token in required_diag if token not in diag_src]
 assert not missing_diag, f"HTB/TRTCM debugfs regression: missing {missing_diag}"
-assert "+\tdebugfs_remove_recursive(eth->debugfs_dir);\\n+\teth->debugfs_dir = NULL;\\n+}\\n+" in diag_src, (\n    "924-01 must close airoha_pon_debugfs_remove_all() before netdev ops"\n)\nassert diag_src.count("static int airoha_pon_debugfs_release(") == 1, (
+assert "+\tdebugfs_remove_recursive(eth->debugfs_dir);\n+\teth->debugfs_dir = NULL;\n+}\n+" in diag_src, (
+    "924-01 must close airoha_pon_debugfs_remove_all() before netdev ops"
+)
+assert diag_src.count("static int airoha_pon_debugfs_release(") == 1, (
     "924-01 must define the shared debugfs release helper exactly once"
 )
 release_pos = diag_src.find("+static int airoha_pon_debugfs_release(")
