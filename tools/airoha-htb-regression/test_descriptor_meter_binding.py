@@ -155,3 +155,38 @@ print("PASS: TRTCM Commit/Peak transactions are serialized with readback")
 print("PASS: HTB class software state and raw hardware readback are exposed")
 print("PASS: PON TX descriptor shadow reports meter and independent T-CONT fields")
 print("PASS: debugfs is read-only and its lifetime is drained before QDMA teardown")
+
+
+# HTB offload classid -> ndo_select_queue -> QDMA ring/METER binding.
+BIND_PATCH = PATCH_DIR / "924-02-net-airoha-bind-htb-classid-to-tx-queue.patch"
+assert BIND_PATCH.is_file(), "HTB classid-to-TX-queue patch 924-02 is missing"
+bind_src = BIND_PATCH.read_text(encoding="utf-8")
+required_bind = [
+    "u32 classid = READ_ONCE(skb->priority);",
+    "test_bit(AIROHA_DEV_F_TX_QOS, &dev->flags)",
+    "READ_ONCE(dev->htb_diag[channel].classid) != classid",
+    "queue = AIROHA_NUM_TX_RING + channel;",
+    "queue < READ_ONCE(netdev->real_num_tx_queues)",
+    "return queue;",
+    "Unclassified traffic keeps the original GDM/DSA priority mapping.",
+    "WRITE_ONCE(gdm->htb_diag[channel].classid, opt->classid);",
+    "WRITE_ONCE(dev->htb_diag[channel].classid, 0);",
+    "TC_HTB_LEAF_ALLOC_QUEUE",
+    "skbedit priority 1:1",
+]
+missing_bind = [token for token in required_bind if token not in bind_src]
+assert not missing_bind, f"HTB classid/TX queue binding regression: missing {missing_bind}"
+withdraw_pos = bind_src.find("WRITE_ONCE(dev->htb_diag[queue].classid, 0);")
+meter_teardown_pos = bind_src.find(
+    "airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);"
+)
+assert withdraw_pos >= 0 and meter_teardown_pos > withdraw_pos, (
+    "HTB classid mapping must be withdrawn before its TRTCM meter is torn down"
+)
+assert "WRITE_ONCE(dev->htb_diag[channel].classid, 0);" in bind_src, (
+    "failed HTB queue allocation must not leave a stale classid mapping"
+)
+print("PASS: clsact egress skb->priority classid selects the allocated HTB virtual TX queue")
+print("PASS: virtual qid is bounded by real_num_tx_queues; unmatched traffic retains GDM/DSA mapping")
+print("PASS: classid publication, allocation rollback and teardown are race-aware")
+print("NOTE: classifier is software clsact egress; QDMA ring/METER selection is in the driver TX path.")

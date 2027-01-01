@@ -1,0 +1,84 @@
+From: PonWrt Maintainers <ponwrt@example.invalid>
+Subject: [PATCH] net: airoha: bind HTB classid to TX queue selection
+
+In HTB hardware-offload mode, Linux uses per-TX-queue leaf qdiscs and
+expects the egress classifier to put the selected HTB classid in
+skb->priority. Resolve that classid in ndo_select_queue() to the virtual
+QDMA queue allocated for the matching HTB leaf. The existing TX path then
+maps that queue to its physical ring and descriptor METER using the same
+queue_mapping value.
+
+Keep unclassified traffic on the existing GDM/DSA priority mapping. Publish
+and withdraw the classid mapping with READ_ONCE()/WRITE_ONCE() so the fast
+TX path cannot observe a torn mapping during class lifecycle changes.
+
+Classification is intentionally performed by a software clsact egress
+filter (for example, skbedit priority 1:1); this patch does not claim that
+the classifier itself is hardware-offloaded.
+
+---
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -2893,12 +2893,29 @@
+ {
+ 	struct airoha_gdm_dev *dev = netdev_priv(netdev);
+ 	struct airoha_gdm_port *port = dev->port;
++	u32 classid = READ_ONCE(skb->priority);
+ 	int queue, channel;
+ 
+-	/* For dsa device select QoS channel according to the dsa user port
+-	 * index, rely on port id otherwise. Select QoS queue based on the
+-	 * skb priority.
++	/* In HTB offload mode, clsact egress classifiers put the selected
++	 * HTB classid in skb->priority. Resolve that classid to the virtual
++	 * queue allocated by TC_HTB_LEAF_ALLOC_QUEUE. The HTB qdisc itself
++	 * is not in the packet data path when offloaded.
+ 	 */
++	if (classid && test_bit(AIROHA_DEV_F_TX_QOS, &dev->flags)) {
++		for (channel = 0; channel < AIROHA_NUM_QOS_CHANNELS; channel++) {
++			if (!test_bit(channel, dev->qos_sq_bmap))
++				continue;
++			if (READ_ONCE(dev->htb_diag[channel].classid) != classid)
++				continue;
++
++			queue = AIROHA_NUM_TX_RING + channel;
++			if (queue < READ_ONCE(netdev->real_num_tx_queues))
++				return queue;
++			break;
++		}
++	}
++
++	/* Unclassified traffic keeps the original GDM/DSA priority mapping. */
+ 	channel = netdev_uses_dsa(netdev) ? skb_get_queue_mapping(skb) : port->id;
+ 	channel = channel % AIROHA_NUM_QOS_CHANNELS;
+ 	queue = skb->priority % AIROHA_NUM_QOS_QUEUES;
+@@ -3911,7 +3928,7 @@
+ 	err = airoha_qdma_set_tx_rate_limit(dev, channel, rate, ceil, opt->quantum);
+ 	gdm->htb_diag[channel].last_error = err;
+ 	if (!err) {
+-		gdm->htb_diag[channel].classid = opt->classid;
++		WRITE_ONCE(gdm->htb_diag[channel].classid, opt->classid);
+ 		gdm->htb_diag[channel].rate = opt->rate;
+ 		gdm->htb_diag[channel].ceil = opt->ceil;
+ 		gdm->htb_diag[channel].quantum = opt->quantum;
+@@ -3964,6 +3981,7 @@
+ 
+ 	return 0;
+ error:
++	WRITE_ONCE(dev->htb_diag[channel].classid, 0);
+ 	clear_bit(channel, qdma->qos_channel_map);
+ 
+ 	return err;
+@@ -4150,10 +4168,11 @@
+ 	int num_tx_queues = AIROHA_NUM_TX_RING;
+ 	struct airoha_qdma *qdma;
+ 
++	/* Stop selecting this virtual queue before its meter is torn down. */
++	WRITE_ONCE(dev->htb_diag[queue].classid, 0);
+ 	dev->htb_diag[queue].last_error =
+ 		airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);
+ 	dev->htb_diag[queue].active = false;
+-	dev->htb_diag[queue].classid = 0;
+ 	dev->htb_diag[queue].rate = 0;
+ 	dev->htb_diag[queue].ceil = 0;
+ 	dev->htb_diag[queue].quantum = 0;
