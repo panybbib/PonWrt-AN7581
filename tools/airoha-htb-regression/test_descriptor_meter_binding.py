@@ -162,9 +162,9 @@ BIND_PATCH = PATCH_DIR / "924-02-net-airoha-bind-htb-classid-to-tx-queue.patch"
 assert BIND_PATCH.is_file(), "HTB classid-to-TX-queue patch 924-02 is missing"
 bind_src = BIND_PATCH.read_text(encoding="utf-8")
 required_bind = [
-    "u32 classid = READ_ONCE(skb->priority);",
+    "u16 minor_classid = (u16)READ_ONCE(skb->priority);",
     "test_bit(AIROHA_DEV_F_TX_QOS, &dev->flags)",
-    "READ_ONCE(dev->htb_diag[channel].classid) != classid",
+    "READ_ONCE(dev->htb_diag[channel].classid) != minor_classid",
     "queue = AIROHA_NUM_TX_RING + channel;",
     "queue < READ_ONCE(netdev->real_num_tx_queues)",
     "return queue;",
@@ -190,3 +190,21 @@ print("PASS: clsact egress skb->priority classid selects the allocated HTB virtu
 print("PASS: virtual qid is bounded by real_num_tx_queues; unmatched traffic retains GDM/DSA mapping")
 print("PASS: classid publication, allocation rollback and teardown are race-aware")
 print("NOTE: classifier is software clsact egress; QDMA ring/METER selection is in the driver TX path.")
+
+
+# Linux tc_htb_qopt_offload.classid is u16 (minor ID), while skb->priority
+# carries the full 32-bit major:minor classid. Verify the exact regression.
+def htb_minor_classid(priority: int) -> int:
+    return priority & 0xffff
+
+
+assert htb_minor_classid(0x00010001) == 0x0001
+assert htb_minor_classid(0x00010002) == 0x0002
+assert htb_minor_classid(0x00010001) != 0x0002
+assert htb_minor_classid(0x00020001) == 0x0001
+assert "(u16)READ_ONCE(skb->priority)" in bind_src
+assert "!= minor_classid" in bind_src
+assert "!= classid" not in bind_src
+print("PASS: full skb priority 0x00010001 matches stored HTB minor classid 0x0001")
+print("PASS: wrong minor classid does not match; major bits do not corrupt lookup")
+print("PASS: HTB classid comparison uses the 16-bit ABI field width")
