@@ -19,11 +19,11 @@ the classifier itself is hardware-offloaded.
 ---
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
-@@ -2893,12 +2893,29 @@
+@@ -2893,12 +2893,30 @@
  {
  	struct airoha_gdm_dev *dev = netdev_priv(netdev);
  	struct airoha_gdm_port *port = dev->port;
-+	u32 classid = READ_ONCE(skb->priority);
++	u16 minor_classid = (u16)READ_ONCE(skb->priority);
  	int queue, channel;
  
 -	/* For dsa device select QoS channel according to the dsa user port
@@ -34,11 +34,12 @@ the classifier itself is hardware-offloaded.
 +	 * queue allocated by TC_HTB_LEAF_ALLOC_QUEUE. The HTB qdisc itself
 +	 * is not in the packet data path when offloaded.
  	 */
-+	if (classid && test_bit(AIROHA_DEV_F_TX_QOS, &dev->flags)) {
++	if (minor_classid && test_bit(AIROHA_DEV_F_TX_QOS, &dev->flags)) {
 +		for (channel = 0; channel < AIROHA_NUM_QOS_CHANNELS; channel++) {
 +			if (!test_bit(channel, dev->qos_sq_bmap))
 +				continue;
-+			if (READ_ONCE(dev->htb_diag[channel].classid) != classid)
++			/* HTB stores the minor ID; skb->priority carries major:minor. */
++			if (READ_ONCE(dev->htb_diag[channel].classid) != minor_classid)
 +				continue;
 +
 +			queue = AIROHA_NUM_TX_RING + channel;
