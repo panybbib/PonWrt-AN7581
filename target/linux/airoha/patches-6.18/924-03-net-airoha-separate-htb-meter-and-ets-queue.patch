@@ -323,8 +323,15 @@ must not be considered per-class shaped until that separate path is proven.
 -	channel = TC_H_MIN(opt->parent) % AIROHA_NUM_QOS_CHANNELS;
 +	parent_minor = TC_H_MIN(opt->parent);
 +	channel = parent_minor % AIROHA_NUM_QOS_CHANNELS;
-+	if (!test_bit(channel, gdm->qos_sq_bmap) ||
-+	    READ_ONCE(gdm->htb_diag[channel].classid) != parent_minor) {
++	/*
++	 * HTB sends LEAF_DEL before qdisc_put() destroys the leaf qdisc.
++	 * The ETS child therefore sends TC_ETS_DESTROY after its HTB channel
++	 * has been released. Allow DESTROY to restore strict-priority mode;
++	 * validate ownership for commands that inspect or program the class.
++	 */
++	if (opt->command != TC_ETS_DESTROY &&
++	    (!test_bit(channel, gdm->qos_sq_bmap) ||
++	     READ_ONCE(gdm->htb_diag[channel].classid) != parent_minor)) {
 +		NL_SET_ERR_MSG_MOD(opt->extack,
 +				   "ETS parent is not an allocated HTB offload class");
 +		return -EINVAL;
