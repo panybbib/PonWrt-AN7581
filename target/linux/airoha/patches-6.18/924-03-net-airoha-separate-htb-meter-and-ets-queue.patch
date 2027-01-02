@@ -78,7 +78,7 @@ must not be considered per-class shaped until that separate path is proven.
 + * HTB classid and ETS band are independent metadata.  The HTB classid
 + * selects the TRTCM channel; VLAN PCP or the IPv4/IPv6 DS-field selects
 + * one of the eight ETS queues.  For non-IP, untagged packets retain the
-+ * low three bits of the class minor as a deterministic fallback.
++ * low four bits of the class minor as a deterministic fallback.
 + */
 +static u8 airoha_qdma_get_ets_queue(struct airoha_gdm_dev *dev,
 +				   const struct sk_buff *skb, int channel)
