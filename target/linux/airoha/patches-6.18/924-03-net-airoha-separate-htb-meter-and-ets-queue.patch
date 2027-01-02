@@ -208,7 +208,7 @@ must not be considered per-class shaped until that separate path is proven.
  	    !test_bit(channel, dev->qos_sq_bmap))
  		return 0x7f;
  
-@@ -3118,14 +3207,20 @@
+@@ -3118,14 +3207,21 @@
  	struct airoha_queue *q;
  	LIST_HEAD(tx_list);
  	dma_addr_t addr;
@@ -223,7 +223,7 @@ must not be considered per-class shaped until that separate path is proven.
  	queue_mapping = skb_get_queue_mapping(skb);
 -	meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl);
 +	/* PON control traffic bypasses per-class HTB/ETS classification. */
-	htb_channel = ctrl ? -1 : airoha_qdma_get_htb_channel(dev, skb);
++	htb_channel = ctrl ? -1 : airoha_qdma_get_htb_channel(dev, skb);
 +	if (htb_channel >= 0 &&
 +	    queue_mapping != AIROHA_NUM_TX_RING + htb_channel)
 +		htb_channel = -1;
@@ -233,7 +233,7 @@ must not be considered per-class shaped until that separate path is proven.
  	qid = airoha_qdma_get_txq(qdma, queue_mapping);
  
  	/* Reserve ring space before changing skb headers: BUSY must leave
-@@ -3190,6 +3285,7 @@
+@@ -3190,6 +3286,7 @@
  		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
  				  channel) |
  		       FIELD_PREP(QDMA_ETH_TXMSG_QUEUE_MASK,
@@ -241,7 +241,7 @@ must not be considered per-class shaped until that separate path is proven.
  				  qid % AIROHA_NUM_QOS_QUEUES);
  		/* XG-PON carries GEM Port-ID in SP_TAG; EPON selects an LLID channel. */
  		if (!(pon_tag & AIROHA_PON_QDMA_EPON))
-@@ -3205,7 +3301,9 @@
+@@ -3205,7 +3302,9 @@
  			goto error_unlock;
  		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
 +				  htb_channel >= 0 ? htb_channel :
@@ -251,7 +251,7 @@ must not be considered per-class shaped until that separate path is proven.
  				  qid % AIROHA_NUM_QOS_QUEUES) |
  		       FIELD_PREP(QDMA_ETH_TXMSG_SP_TAG_MASK, tag);
  		nboq = dev->nbq;
-@@ -3535,10 +3633,19 @@
+@@ -3535,10 +3634,19 @@
  
  static int airoha_qdma_set_tx_prio_sched(struct net_device *dev, int channel)
  {
@@ -273,7 +273,7 @@ must not be considered per-class shaped until that separate path is proven.
  }
  
  static int airoha_qdma_set_tx_ets_sched(struct net_device *dev, int channel,
-@@ -3547,11 +3654,19 @@
+@@ -3547,11 +3655,19 @@
  	struct tc_ets_qopt_offload_replace_params *p = &opt->replace_params;
  	enum tx_sched_mode mode = TC_SCH_SP;
  	u16 w[AIROHA_NUM_QOS_QUEUES] = {};
@@ -295,7 +295,7 @@ must not be considered per-class shaped until that separate path is proven.
  	for (i = 0; i < p->bands; i++) {
  		if (!p->quanta[i])
  			nstrict++;
-@@ -3582,8 +3697,19 @@
+@@ -3582,8 +3698,19 @@
  	else if (nstrict < AIROHA_NUM_QOS_QUEUES - 1)
  		mode = nstrict + 1;
  
@@ -317,7 +317,7 @@ must not be considered per-class shaped until that separate path is proven.
  }
  
  static int airoha_qdma_get_tx_ets_stats(struct net_device *netdev, int channel,
-@@ -3613,23 +3739,37 @@
+@@ -3613,23 +3740,37 @@
  static int airoha_tc_setup_qdisc_ets(struct net_device *dev,
  				     struct tc_ets_qopt_offload *opt)
  {
@@ -360,7 +360,7 @@ must not be considered per-class shaped until that separate path is proven.
  	}
  }
  
-@@ -3958,6 +4098,14 @@
+@@ -3958,6 +4099,14 @@
  		NL_SET_ERR_MSG_MOD(opt->extack,
  				   "qdma qos channel already in use");
  		return -EBUSY;
@@ -375,7 +375,7 @@ must not be considered per-class shaped until that separate path is proven.
  	}
  
  	err = airoha_tc_htb_modify_queue(netdev, opt);
-@@ -4174,6 +4322,7 @@
+@@ -4174,6 +4323,7 @@
  	dev->htb_diag[queue].last_error =
  		airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);
  	dev->htb_diag[queue].active = false;
@@ -383,7 +383,7 @@ must not be considered per-class shaped until that separate path is proven.
  	dev->htb_diag[queue].rate = 0;
  	dev->htb_diag[queue].ceil = 0;
  	dev->htb_diag[queue].quantum = 0;
-@@ -4442,6 +4591,10 @@
+@@ -4442,6 +4592,10 @@
  		seq_printf(seq, "  ceil_bytes_per_sec: %llu\n",
  			   (unsigned long long)diag->ceil);
  		seq_printf(seq, "  quantum: %u\n", diag->quantum);
