@@ -60,12 +60,7 @@ unchanged and requires separate hardware register/descriptor validation.
 +	return -1;
 +}
 +
-+/*
-+ * HTB classid and ETS band are independent metadata.  The HTB classid
-+ * selects the TRTCM channel; VLAN PCP or the IPv4/IPv6 DS-field selects
-+ * one of the eight ETS queues.  For non-IP, untagged packets retain the
-+ * low four bits of the class minor as a deterministic fallback.
-+ */
++/* HTB meter/channel and ETS priority-to-band selection are independent. */
 +static u8 airoha_qdma_get_ets_queue(struct airoha_gdm_dev *dev,
 +				   const struct sk_buff *skb, int channel)
 +{
@@ -227,8 +222,9 @@ unchanged and requires separate hardware register/descriptor validation.
  				  qid % AIROHA_NUM_QOS_QUEUES);
  		/* XG-PON carries GEM Port-ID in SP_TAG; EPON selects an LLID channel. */
  		if (!(pon_tag & AIROHA_PON_QDMA_EPON))
-@@ -2994,8 +3090,10 @@
- 			goto error_unlock;
+@@ -2994,8 +3090,10 @@ static netdev_tx_t airoha_dev_xmit_common(
+ 	} else {
+ 		tag = airoha_get_dsa_tag(skb, owner_netdev);
  		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
 +				  htb_channel >= 0 ? htb_channel :
  				  qid / AIROHA_NUM_QOS_QUEUES) |
@@ -303,7 +299,7 @@ unchanged and requires separate hardware register/descriptor validation.
  }
  
  static int airoha_qdma_get_tx_ets_stats(struct net_device *netdev, int channel,
-@@ -3431,21 +3557,39 @@
+@@ -3431,21 +3557,35 @@ static int airoha_qdma_get_tx_ets_stats(struct net_device *netdev, int channel,
  static int airoha_tc_setup_qdisc_ets(struct net_device *dev,
  				     struct tc_ets_qopt_offload *opt)
  {
@@ -331,6 +327,7 @@ unchanged and requires separate hardware register/descriptor validation.
 +			return airoha_qdma_get_tx_ets_stats(dev, channel, opt);
  		return airoha_qdma_set_tx_ets_sched(dev, channel, opt);
  	case TC_ETS_DESTROY:
+-		/* PRIO is default qdisc scheduler */
 +		/*
 +		 * HTB releases the leaf channel before qdisc_put() destroys its
 +		 * ETS child. Only reset a scheduler that this driver offloaded.
@@ -343,8 +340,6 @@ unchanged and requires separate hardware register/descriptor validation.
  	default:
  		return -EOPNOTSUPP;
  	}
- }
- 
 @@ -3778,6 +3918,14 @@
  		NL_SET_ERR_MSG_MOD(opt->extack,
  				   "qdma qos channel already in use");
@@ -381,7 +376,7 @@ unchanged and requires separate hardware register/descriptor validation.
  		seq_printf(seq, "  meter_group: %u\n", QDMA_METER_GROUP(channel));
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -656,6 +656,9 @@
+@@ -656,6 +656,9 @@ struct airoha_htb_diag_channel {
  	u64 ceil;
  	u32 quantum;
  	int last_error;
@@ -390,3 +385,4 @@ unchanged and requires separate hardware register/descriptor validation.
 +	bool ets_active;
  	bool active;
  };
+ 
