@@ -21,7 +21,7 @@ required = [
     "ipv4_get_dsfield(iph)",
     "ipv6_get_dsfield(ipv6h)",
     "(unsigned int)offset < skb_headlen(skb)",
-    "low four bits of the class minor",
+    "priority = (u16)READ_ONCE(skb->priority) & 0xf;",
     "u64 ets_priomap;",
     "u8 ets_bands;",
     "bool ets_active;",
