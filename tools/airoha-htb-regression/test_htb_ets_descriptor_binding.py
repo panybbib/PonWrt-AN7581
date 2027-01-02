@@ -29,6 +29,7 @@ required = [
     "WRITE_ONCE(gdm->htb_diag[channel].ets_priomap, priomap);",
     "READ_ONCE(dev->htb_diag[channel].ets_priomap)",
     "queue_mapping != AIROHA_NUM_TX_RING + htb_channel",
+    "htb_channel = ctrl ? -1 : airoha_qdma_get_htb_channel(dev, skb);",
     "airoha_qdma_get_ets_queue(dev, skb, htb_channel)",
     "htb_channel >= 0 ? ets_queue :",
     "ETS parent is not an allocated HTB offload class",
@@ -117,6 +118,7 @@ assert htb_channel(0x00020001, classes) == 1
 print("PASS: full HTB classid resolves the allocated meter/channel independently")
 print("PASS: VLAN PCP and IPv4/IPv6 DS-field priority are mapped through the active ETS priomap")
 print("PASS: HTB virtual queue 33 retains physical ring 1 and METER 1")
+print("PASS: PON control frames bypass HTB/ETS classification")
 print("PASS: ETS priomap is atomically published as a 16-entry packed table")
 print("PASS: PON T-CONT/CHAN, NBOQ and GEM metadata remain independent of ETS queue")
 print("PASS: ETS configuration requires its matching allocated HTB parent class")
