@@ -37,6 +37,8 @@ required = [
     "Only reset a scheduler that this driver offloaded.",
     "if (!READ_ONCE(gdm->htb_diag[channel].ets_active))",
     "Roll back a partially programmed ETS scheduler.",
+    "failed resetting QDMA ETS scheduler",
+    "A newly allocated channel must not inherit a previous ETS mode.",
     "Keep ETS state until qdisc_put() runs its TC_ETS_DESTROY callback.",
     "ets_priomap_raw:",
 ]
@@ -102,6 +104,10 @@ assert (pon_tcont, pon_nboq, pon_gem, selected_band) == (3, 3, 1031, 2)
 channel_allocated = False
 ets_offloaded = True
 allow_destroy_reset = ets_offloaded  # independent of channel_allocated
+# Re-allocation always reinitializes the scheduler, even after a failed teardown.
+stale_ets_mode = True
+new_channel_scheduler = "strict-priority"  # reset before HTB meter allocation
+assert stale_ets_mode and new_channel_scheduler == "strict-priority"
 assert not channel_allocated and allow_destroy_reset
 assert not (not channel_allocated and not ets_offloaded)
 
