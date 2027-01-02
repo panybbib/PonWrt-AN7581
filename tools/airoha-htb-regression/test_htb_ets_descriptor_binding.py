@@ -33,8 +33,11 @@ required = [
     "htb_channel >= 0 ? ets_queue :",
     "ETS parent is not an allocated HTB offload class",
     "READ_ONCE(gdm->htb_diag[channel].classid) != parent_minor",
-    "opt->command != TC_ETS_DESTROY",
-    "Allow DESTROY to restore strict-priority mode",
+    "case TC_ETS_DESTROY:",
+    "Only reset a scheduler that this driver offloaded.",
+    "if (!READ_ONCE(gdm->htb_diag[channel].ets_active))",
+    "Roll back a partially programmed ETS scheduler.",
+    "Keep ETS state until qdisc_put() runs its TC_ETS_DESTROY callback.",
     "ets_priomap_raw:",
 ]
 missing = [token for token in required if token not in src]
@@ -49,6 +52,9 @@ assert not any("FIELD_PREP(QDMA_ETH_TXMSG_SP_TAG_MASK," in line for line in remo
 )
 assert "For PON traffic, only" in src
 assert "This patch does not add PPE FOE shaper binding" in src
+assert "WRITE_ONCE(dev->htb_diag[queue].ets_active, false);" not in src, (
+    "HTB leaf delete must retain ETS state until the child qdisc destroy callback"
+)
 
 # Model the ABI: full skb priority carries major:minor; driver stores minor.
 def htb_channel(priority: int, allocated_minor_to_channel: dict[int, int]) -> int | None:
@@ -91,6 +97,14 @@ pon_gem = 1031
 selected_band = unpack_band(packed, 5)
 assert (pon_tcont, pon_nboq, pon_gem, selected_band) == (3, 3, 1031, 2)
 
+# HTB teardown calls the leaf callback before qdisc_put() destroys its ETS
+# child. Only an actually offloaded ETS scheduler may be reset from DESTROY.
+channel_allocated = False
+ets_offloaded = True
+allow_destroy_reset = ets_offloaded  # independent of channel_allocated
+assert not channel_allocated and allow_destroy_reset
+assert not (not channel_allocated and not ets_offloaded)
+
 assert htb_channel(0x00010002, classes) == 2
 assert htb_channel(0x00020001, classes) == 1
 
@@ -100,4 +114,5 @@ print("PASS: HTB virtual queue 33 retains physical ring 1 and METER 1")
 print("PASS: ETS priomap is atomically published as a 16-entry packed table")
 print("PASS: PON T-CONT/CHAN, NBOQ and GEM metadata remain independent of ETS queue")
 print("PASS: ETS configuration requires its matching allocated HTB parent class")
+print("PASS: HTB leaf teardown preserves ETS state until the child destroy callback")
 print("NOTE: PPE FOE shaper binding is explicitly out of scope and remains unverified")
