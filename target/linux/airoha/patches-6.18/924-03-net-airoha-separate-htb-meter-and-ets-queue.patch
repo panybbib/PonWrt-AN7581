@@ -7,6 +7,9 @@ patches have been applied. Keep the HTB channel/meter binding independent
 from ETS priority-to-band selection, preserve PON bearer descriptor fields,
 and retain strict zero-fuzz application.
 
+This patch does not add PPE FOE shaper binding; FOE shaper selection remains
+unchanged and requires separate hardware register/descriptor validation.
+
 ---
 --- a/drivers/net/ethernet/airoha/airoha_eth.c
 +++ b/drivers/net/ethernet/airoha/airoha_eth.c
@@ -187,7 +190,7 @@ and retain strict zero-fuzz application.
  	    !test_bit(channel, dev->qos_sq_bmap))
  		return 0x7f;
  
-@@ -2940,14 +3024,21 @@
+@@ -2940,14 +3024,25 @@
  	struct airoha_queue *q;
  	LIST_HEAD(tx_list);
  	dma_addr_t addr;
@@ -202,6 +205,10 @@ and retain strict zero-fuzz application.
  	queue_mapping = skb_get_queue_mapping(skb);
 -	meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl);
 +	/* PON control traffic bypasses per-class HTB/ETS classification. */
++	/*
++	 * For PON traffic, only the descriptor QUEUE follows ETS; CHAN/T-CONT,
++	 * NBOQ and GEM/SP_TAG remain selected from the PON bearer mapping.
++	 */
 +	htb_channel = ctrl ? -1 : airoha_qdma_get_htb_channel(dev, skb);
 +	if (htb_channel >= 0 &&
 +	    queue_mapping != AIROHA_NUM_TX_RING + htb_channel)
@@ -212,7 +219,7 @@ and retain strict zero-fuzz application.
  	qid = airoha_qdma_get_txq(qdma, queue_mapping);
  
  	/* Reserve ring space before changing skb headers: BUSY must leave
-@@ -2980,6 +3071,7 @@
+@@ -2980,6 +3075,7 @@
  		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
  				  channel) |
  		       FIELD_PREP(QDMA_ETH_TXMSG_QUEUE_MASK,
@@ -220,7 +227,7 @@ and retain strict zero-fuzz application.
  				  qid % AIROHA_NUM_QOS_QUEUES);
  		/* XG-PON carries GEM Port-ID in SP_TAG; EPON selects an LLID channel. */
  		if (!(pon_tag & AIROHA_PON_QDMA_EPON))
-@@ -2994,8 +3086,10 @@
+@@ -2994,8 +3090,10 @@
  			goto error_unlock;
  		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
 +				  htb_channel >= 0 ? htb_channel :
@@ -230,7 +237,7 @@ and retain strict zero-fuzz application.
  				  qid % AIROHA_NUM_QOS_QUEUES) |
  		       FIELD_PREP(QDMA_ETH_TXMSG_SP_TAG_MASK, tag);
  		nboq = dev->nbq;
-@@ -3353,10 +3447,19 @@
+@@ -3353,10 +3451,19 @@
  
  static int airoha_qdma_set_tx_prio_sched(struct net_device *dev, int channel)
  {
@@ -252,7 +259,7 @@ and retain strict zero-fuzz application.
  }
  
  static int airoha_qdma_set_tx_ets_sched(struct net_device *dev, int channel,
-@@ -3365,11 +3468,19 @@
+@@ -3365,11 +3472,19 @@
  	struct tc_ets_qopt_offload_replace_params *p = &opt->replace_params;
  	enum tx_sched_mode mode = TC_SCH_SP;
  	u16 w[AIROHA_NUM_QOS_QUEUES] = {};
@@ -274,7 +281,7 @@ and retain strict zero-fuzz application.
  	for (i = 0; i < p->bands; i++) {
  		if (!p->quanta[i])
  			nstrict++;
-@@ -3400,8 +3511,19 @@
+@@ -3400,8 +3515,19 @@
  	else if (nstrict < AIROHA_NUM_QOS_QUEUES - 1)
  		mode = nstrict + 1;
  
@@ -296,7 +303,7 @@ and retain strict zero-fuzz application.
  }
  
  static int airoha_qdma_get_tx_ets_stats(struct net_device *netdev, int channel,
-@@ -3431,21 +3553,35 @@
+@@ -3431,21 +3557,39 @@
  static int airoha_tc_setup_qdisc_ets(struct net_device *dev,
  				     struct tc_ets_qopt_offload *opt)
  {
@@ -324,6 +331,10 @@ and retain strict zero-fuzz application.
 +			return airoha_qdma_get_tx_ets_stats(dev, channel, opt);
  		return airoha_qdma_set_tx_ets_sched(dev, channel, opt);
  	case TC_ETS_DESTROY:
++		/*
++		 * HTB releases the leaf channel before qdisc_put() destroys its
++		 * ETS child. Only reset a scheduler that this driver offloaded.
++		 */
 +		if (!READ_ONCE(gdm->htb_diag[channel].ets_active))
 +			return 0;
  		return airoha_qdma_set_tx_prio_sched(dev, channel);
@@ -334,7 +345,7 @@ and retain strict zero-fuzz application.
  	}
  }
  
-@@ -3778,6 +3914,14 @@
+@@ -3778,6 +3918,14 @@
  		NL_SET_ERR_MSG_MOD(opt->extack,
  				   "qdma qos channel already in use");
  		return -EBUSY;
@@ -349,7 +360,7 @@ and retain strict zero-fuzz application.
  	}
  
  	err = airoha_tc_htb_modify_queue(netdev, opt);
-@@ -3992,6 +4136,7 @@
+@@ -3992,6 +4140,7 @@
  	dev->htb_diag[queue].last_error =
  		airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);
  	dev->htb_diag[queue].active = false;
@@ -357,7 +368,7 @@ and retain strict zero-fuzz application.
  	dev->htb_diag[queue].rate = 0;
  	dev->htb_diag[queue].ceil = 0;
  	dev->htb_diag[queue].quantum = 0;
-@@ -4260,6 +4405,10 @@
+@@ -4260,6 +4409,10 @@
  		seq_printf(seq, "  ceil_bytes_per_sec: %llu\n",
  			   (unsigned long long)diag->ceil);
  		seq_printf(seq, "  quantum: %u\n", diag->quantum);
