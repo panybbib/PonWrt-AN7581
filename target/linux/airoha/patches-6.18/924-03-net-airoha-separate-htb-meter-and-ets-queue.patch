@@ -166,7 +166,7 @@ and retain strict zero-fuzz application.
  	}
  
  	/* Unclassified traffic keeps the original GDM/DSA priority mapping. */
-@@ -2941,15 +3018,17 @@
+@@ -2909,15 +2991,17 @@
  
  /* Map an allocated HTB virtual queue to its independent QDMA meter ID. */
  static u8 airoha_qdma_get_tx_meter(struct airoha_gdm_dev *dev,
@@ -187,7 +187,7 @@ and retain strict zero-fuzz application.
  	    !test_bit(channel, dev->qos_sq_bmap))
  		return 0x7f;
  
-@@ -2972,14 +3051,21 @@
+@@ -2940,14 +3024,21 @@
  	struct airoha_queue *q;
  	LIST_HEAD(tx_list);
  	dma_addr_t addr;
@@ -212,7 +212,7 @@ and retain strict zero-fuzz application.
  	qid = airoha_qdma_get_txq(qdma, queue_mapping);
  
  	/* Reserve ring space before changing skb headers: BUSY must leave
-@@ -3044,6 +3130,7 @@
+@@ -2980,6 +3071,7 @@
  		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
  				  channel) |
  		       FIELD_PREP(QDMA_ETH_TXMSG_QUEUE_MASK,
@@ -220,7 +220,7 @@ and retain strict zero-fuzz application.
  				  qid % AIROHA_NUM_QOS_QUEUES);
  		/* XG-PON carries GEM Port-ID in SP_TAG; EPON selects an LLID channel. */
  		if (!(pon_tag & AIROHA_PON_QDMA_EPON))
-@@ -3059,7 +3146,9 @@
+@@ -2994,8 +3086,10 @@
  			goto error_unlock;
  		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
 +				  htb_channel >= 0 ? htb_channel :
@@ -230,7 +230,7 @@ and retain strict zero-fuzz application.
  				  qid % AIROHA_NUM_QOS_QUEUES) |
  		       FIELD_PREP(QDMA_ETH_TXMSG_SP_TAG_MASK, tag);
  		nboq = dev->nbq;
-@@ -3289,10 +3376,19 @@
+@@ -3353,10 +3447,19 @@
  
  static int airoha_qdma_set_tx_prio_sched(struct net_device *dev, int channel)
  {
@@ -252,7 +252,7 @@ and retain strict zero-fuzz application.
  }
  
  static int airoha_qdma_set_tx_ets_sched(struct net_device *dev, int channel,
-@@ -3301,11 +3397,19 @@
+@@ -3365,11 +3468,19 @@
  	struct tc_ets_qopt_offload_replace_params *p = &opt->replace_params;
  	enum tx_sched_mode mode = TC_SCH_SP;
  	u16 w[AIROHA_NUM_QOS_QUEUES] = {};
@@ -274,7 +274,7 @@ and retain strict zero-fuzz application.
  	for (i = 0; i < p->bands; i++) {
  		if (!p->quanta[i])
  			nstrict++;
-@@ -3336,8 +3444,19 @@
+@@ -3400,8 +3511,19 @@
  	else if (nstrict < AIROHA_NUM_QOS_QUEUES - 1)
  		mode = nstrict + 1;
  
@@ -296,7 +296,7 @@ and retain strict zero-fuzz application.
  }
  
  static int airoha_qdma_get_tx_ets_stats(struct net_device *netdev, int channel,
-@@ -3367,23 +3486,37 @@
+@@ -3431,21 +3553,35 @@
  static int airoha_tc_setup_qdisc_ets(struct net_device *dev,
  				     struct tc_ets_qopt_offload *opt)
  {
@@ -334,7 +334,7 @@ and retain strict zero-fuzz application.
  	}
  }
  
-@@ -3712,6 +3845,14 @@
+@@ -3778,6 +3914,14 @@
  		NL_SET_ERR_MSG_MOD(opt->extack,
  				   "qdma qos channel already in use");
  		return -EBUSY;
@@ -349,7 +349,7 @@ and retain strict zero-fuzz application.
  	}
  
  	err = airoha_tc_htb_modify_queue(netdev, opt);
-@@ -3928,6 +4069,7 @@
+@@ -3992,6 +4136,7 @@
  	dev->htb_diag[queue].last_error =
  		airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);
  	dev->htb_diag[queue].active = false;
@@ -357,7 +357,7 @@ and retain strict zero-fuzz application.
  	dev->htb_diag[queue].rate = 0;
  	dev->htb_diag[queue].ceil = 0;
  	dev->htb_diag[queue].quantum = 0;
-@@ -4196,6 +4338,10 @@
+@@ -4260,6 +4405,10 @@
  		seq_printf(seq, "  ceil_bytes_per_sec: %llu\n",
  			   (unsigned long long)diag->ceil);
  		seq_printf(seq, "  quantum: %u\n", diag->quantum);
@@ -370,7 +370,7 @@ and retain strict zero-fuzz application.
  		seq_printf(seq, "  meter_group: %u\n", QDMA_METER_GROUP(channel));
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -653,5 +653,8 @@
+@@ -656,6 +656,9 @@
  	u64 ceil;
  	u32 quantum;
  	int last_error;
