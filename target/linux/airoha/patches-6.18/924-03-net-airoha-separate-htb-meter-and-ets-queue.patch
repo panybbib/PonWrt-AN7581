@@ -16,10 +16,12 @@ CHAN field and put the selected ETS band in QUEUE. For PON traffic, only
 change QUEUE: CHAN, NBOQ and GEM/SP_TAG continue to come from the PON bearer
 mapping. Reset the saved ETS state when the ETS qdisc or HTB leaf is removed.
 
-Also reject ETS configuration unless its parent is the currently allocated
-HTB leaf. This prevents an ETS qdisc attached to an unrelated class from
-reprogramming another QDMA QoS channel. Expose the active map in the existing
-read-only HTB debugfs diagnostics.
+Reject ETS configuration and statistics requests unless their parent is the
+currently allocated HTB leaf. HTB releases a leaf channel before qdisc_put()
+destroys its child qdisc, so permit the subsequent ETS destroy callback to
+restore strict-priority mode, but only if this driver had successfully
+offloaded ETS. Retain ETS state until that callback completes. Expose the
+active map in the existing read-only HTB debugfs diagnostics.
 
 This patch does not add PPE FOE shaper binding. Hardware flowtable traffic
 must not be considered per-class shaped until that separate path is proven.
@@ -298,8 +300,11 @@ must not be considered per-class shaped until that separate path is proven.
 -					     ARRAY_SIZE(w));
 +	err = airoha_qdma_set_chan_tx_sched(dev, channel, mode, w,
 +					    ARRAY_SIZE(w));
-+	if (err)
++	if (err) {
++		/* Roll back a partially programmed ETS scheduler. */
++		airoha_qdma_set_tx_prio_sched(dev, channel);
 +		return err;
++	}
 +
 +	WRITE_ONCE(gdm->htb_diag[channel].ets_priomap, priomap);
 +	WRITE_ONCE(gdm->htb_diag[channel].ets_bands, p->bands);
@@ -321,31 +326,41 @@ must not be considered per-class shaped until that separate path is proven.
  		return -EINVAL;
  
 -	channel = TC_H_MIN(opt->parent) % AIROHA_NUM_QOS_CHANNELS;
+-
 +	parent_minor = TC_H_MIN(opt->parent);
 +	channel = parent_minor % AIROHA_NUM_QOS_CHANNELS;
-+	/*
-+	 * HTB sends LEAF_DEL before qdisc_put() destroys the leaf qdisc.
-+	 * The ETS child therefore sends TC_ETS_DESTROY after its HTB channel
-+	 * has been released. Allow DESTROY to restore strict-priority mode;
-+	 * validate ownership for commands that inspect or program the class.
-+	 */
-+	if (opt->command != TC_ETS_DESTROY &&
-+	    (!test_bit(channel, gdm->qos_sq_bmap) ||
-+	     READ_ONCE(gdm->htb_diag[channel].classid) != parent_minor)) {
-+		NL_SET_ERR_MSG_MOD(opt->extack,
-+				   "ETS parent is not an allocated HTB offload class");
-+		return -EINVAL;
-+	}
- 
  	switch (opt->command) {
  	case TC_ETS_REPLACE:
++	case TC_ETS_STATS:
++		if (!test_bit(channel, gdm->qos_sq_bmap) ||
++		    READ_ONCE(gdm->htb_diag[channel].classid) != parent_minor) {
++			NL_SET_ERR_MSG_MOD(opt->extack,
++					   "ETS parent is not an allocated HTB offload class");
++			return -EINVAL;
++		}
++		if (opt->command == TC_ETS_STATS)
++			return airoha_qdma_get_tx_ets_stats(dev, channel, opt);
+ 		return airoha_qdma_set_tx_ets_sched(dev, channel, opt);
+ 	case TC_ETS_DESTROY:
+-		/* PRIO is default qdisc scheduler */
++		/*
++		 * HTB releases the leaf channel before qdisc_put() destroys its
++		 * ETS child. Only reset a scheduler that this driver offloaded.
++		 */
++		if (!READ_ONCE(gdm->htb_diag[channel].ets_active))
++			return 0;
+ 		return airoha_qdma_set_tx_prio_sched(dev, channel);
+-	case TC_ETS_STATS:
+-		return airoha_qdma_get_tx_ets_stats(dev, channel, opt);
+ 	default:
+ 		return -EOPNOTSUPP;
+ 	}
+ }
+ 
 @@ -4174,6 +4306,9 @@
  	dev->htb_diag[queue].last_error =
  		airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);
  	dev->htb_diag[queue].active = false;
-+	WRITE_ONCE(dev->htb_diag[queue].ets_priomap, 0);
-+	WRITE_ONCE(dev->htb_diag[queue].ets_bands, 0);
-+	WRITE_ONCE(dev->htb_diag[queue].ets_active, false);
  	dev->htb_diag[queue].rate = 0;
  	dev->htb_diag[queue].ceil = 0;
  	dev->htb_diag[queue].quantum = 0;
