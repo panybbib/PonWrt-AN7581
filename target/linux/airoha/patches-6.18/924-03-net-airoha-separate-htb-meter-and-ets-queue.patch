@@ -14,14 +14,14 @@ The HTB meter/channel and ETS priority-to-band mapping remain independent.
 For ordinary Ethernet traffic, preserve the HTB channel in the descriptor
 CHAN field and put the selected ETS band in QUEUE. For PON traffic, only
 change QUEUE: CHAN, NBOQ and GEM/SP_TAG continue to come from the PON bearer
-mapping. Reset the saved ETS state when the ETS qdisc or HTB leaf is removed.
+mapping. Retain ETS state until the HTB leaf's child qdisc sends
+TC_ETS_DESTROY, because HTB releases the leaf channel before qdisc_put().
 
 Reject ETS configuration and statistics requests unless their parent is the
-currently allocated HTB leaf. HTB releases a leaf channel before qdisc_put()
-destroys its child qdisc, so permit the subsequent ETS destroy callback to
-restore strict-priority mode, but only if this driver had successfully
-offloaded ETS. Retain ETS state until that callback completes. Expose the
-active map in the existing read-only HTB debugfs diagnostics.
+currently allocated HTB leaf. The subsequent ETS destroy callback is allowed
+to restore strict-priority mode after the HTB channel is released, but only
+when this driver had successfully offloaded ETS. Expose the active map in
+the existing read-only HTB debugfs diagnostics.
 
 This patch does not add PPE FOE shaper binding. Hardware flowtable traffic
 must not be considered per-class shaped until that separate path is proven.
@@ -238,7 +238,7 @@ must not be considered per-class shaped until that separate path is proven.
  				  qid % AIROHA_NUM_QOS_QUEUES);
  		/* XG-PON carries GEM Port-ID in SP_TAG; EPON selects an LLID channel. */
  		if (!(pon_tag & AIROHA_PON_QDMA_EPON))
-@@ -3205,8 +3301,10 @@
+@@ -3205,7 +3301,9 @@
  			goto error_unlock;
  		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
 +				  htb_channel >= 0 ? htb_channel :
@@ -292,7 +292,7 @@ must not be considered per-class shaped until that separate path is proven.
  	for (i = 0; i < p->bands; i++) {
  		if (!p->quanta[i])
  			nstrict++;
-@@ -3582,8 +3697,16 @@
+@@ -3582,8 +3697,19 @@
  	else if (nstrict < AIROHA_NUM_QOS_QUEUES - 1)
  		mode = nstrict + 1;
  
@@ -314,7 +314,7 @@ must not be considered per-class shaped until that separate path is proven.
  }
  
  static int airoha_qdma_get_tx_ets_stats(struct net_device *netdev, int channel,
-@@ -3613,12 +3736,21 @@
+@@ -3613,23 +3739,37 @@
  static int airoha_tc_setup_qdisc_ets(struct net_device *dev,
  				     struct tc_ets_qopt_offload *opt)
  {
@@ -357,14 +357,15 @@ must not be considered per-class shaped until that separate path is proven.
  	}
  }
  
-@@ -4174,6 +4306,9 @@
+@@ -4174,6 +4314,7 @@
  	dev->htb_diag[queue].last_error =
  		airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);
  	dev->htb_diag[queue].active = false;
++	/* Keep ETS state until qdisc_put() runs its TC_ETS_DESTROY callback. */
  	dev->htb_diag[queue].rate = 0;
  	dev->htb_diag[queue].ceil = 0;
  	dev->htb_diag[queue].quantum = 0;
-@@ -4442,6 +4577,10 @@
+@@ -4442,6 +4583,10 @@
  		seq_printf(seq, "  ceil_bytes_per_sec: %llu\n",
  			   (unsigned long long)diag->ceil);
  		seq_printf(seq, "  quantum: %u\n", diag->quantum);
@@ -377,7 +378,7 @@ must not be considered per-class shaped until that separate path is proven.
  		seq_printf(seq, "  meter_group: %u\n", QDMA_METER_GROUP(channel));
 --- a/drivers/net/ethernet/airoha/airoha_eth.h
 +++ b/drivers/net/ethernet/airoha/airoha_eth.h
-@@ -706,6 +706,9 @@
+@@ -706,5 +706,8 @@
  	u64 ceil;
  	u32 quantum;
  	int last_error;
