@@ -33,6 +33,8 @@ required = [
     "htb_channel >= 0 ? ets_queue :",
     "ETS parent is not an allocated HTB offload class",
     "READ_ONCE(gdm->htb_diag[channel].classid) != parent_minor",
+    "opt->command != TC_ETS_DESTROY",
+    "Allow DESTROY to restore strict-priority mode",
     "ets_priomap_raw:",
 ]
 missing = [token for token in required if token not in src]
