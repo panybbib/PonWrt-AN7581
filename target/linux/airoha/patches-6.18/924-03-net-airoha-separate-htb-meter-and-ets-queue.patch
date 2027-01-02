@@ -16,6 +16,8 @@ CHAN field and put the selected ETS band in QUEUE. For PON traffic, only
 change QUEUE: CHAN, NBOQ and GEM/SP_TAG continue to come from the PON bearer
 mapping. Retain ETS state until the HTB leaf's child qdisc sends
 TC_ETS_DESTROY, because HTB releases the leaf channel before qdisc_put().
+Reset a channel to strict-priority mode when allocating it to prevent stale
+ETS state from a previous owner from leaking into a new HTB class.
 
 Reject ETS configuration and statistics requests unless their parent is the
 currently allocated HTB leaf. The subsequent ETS destroy callback is allowed
@@ -357,7 +359,22 @@ must not be considered per-class shaped until that separate path is proven.
  	}
  }
  
-@@ -4174,6 +4314,7 @@
+@@ -3958,6 +4098,14 @@
+ 		NL_SET_ERR_MSG_MOD(opt->extack,
+ 				   "qdma qos channel already in use");
+ 		return -EBUSY;
++	}
++
++	/* A newly allocated channel must not inherit a previous ETS mode. */
++	err = airoha_qdma_set_tx_prio_sched(netdev, channel);
++	if (err) {
++		NL_SET_ERR_MSG_MOD(opt->extack,
++				   "failed resetting QDMA ETS scheduler");
++		goto error;
+ 	}
+ 
+ 	err = airoha_tc_htb_modify_queue(netdev, opt);
+@@ -4174,6 +4322,7 @@
  	dev->htb_diag[queue].last_error =
  		airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);
  	dev->htb_diag[queue].active = false;
@@ -365,7 +382,7 @@ must not be considered per-class shaped until that separate path is proven.
  	dev->htb_diag[queue].rate = 0;
  	dev->htb_diag[queue].ceil = 0;
  	dev->htb_diag[queue].quantum = 0;
-@@ -4442,6 +4583,10 @@
+@@ -4442,6 +4591,10 @@
  		seq_printf(seq, "  ceil_bytes_per_sec: %llu\n",
  			   (unsigned long long)diag->ceil);
  		seq_printf(seq, "  quantum: %u\n", diag->quantum);
