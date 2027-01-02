@@ -105,7 +105,7 @@ must not be considered per-class shaped until that separate path is proven.
 +	}
 +
 +	offset = skb_network_offset(skb);
-+	if (offset >= 0 && offset < skb_headlen(skb)) {
++	if (offset >= 0 && (unsigned int)offset < skb_headlen(skb)) {
 +		version = skb_header_pointer(skb, offset, sizeof(version_buf),
 +					     &version_buf);
 +		if (version) {
