@@ -222,7 +222,8 @@ must not be considered per-class shaped until that separate path is proven.
  	qdma = rcu_dereference(dev->qdma);
  	queue_mapping = skb_get_queue_mapping(skb);
 -	meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl);
-+	htb_channel = airoha_qdma_get_htb_channel(dev, skb);
++	/* PON control traffic bypasses per-class HTB/ETS classification. */
+	htb_channel = ctrl ? -1 : airoha_qdma_get_htb_channel(dev, skb);
 +	if (htb_channel >= 0 &&
 +	    queue_mapping != AIROHA_NUM_TX_RING + htb_channel)
 +		htb_channel = -1;
