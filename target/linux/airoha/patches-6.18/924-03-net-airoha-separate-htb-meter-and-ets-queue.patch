@@ -1,0 +1,366 @@
+From: PonWrt Maintainers <ponwrt@example.invalid>
+Subject: [PATCH] net: airoha: separate HTB meter from ETS TX queue selection
+
+Keep the HTB classid-to-QDMA virtual TX queue mapping as the owner of the
+TRTCM meter, but select the descriptor's ETS queue independently. A VLAN
+PCP takes precedence, followed by the IPv4/IPv6 DS-field priority; for
+untagged non-IP traffic, retain a deterministic class-minor fallback.
+
+Store the accepted Linux ETS priority map per HTB channel and apply that map
+when building the descriptor. The map is published atomically as a packed
+64-bit value, so the TX fast path cannot observe a partially updated table.
+The HTB meter/channel and ETS priority-to-band mapping remain independent.
+
+For ordinary Ethernet traffic, preserve the HTB channel in the descriptor
+CHAN field and put the selected ETS band in QUEUE. For PON traffic, only
+change QUEUE: CHAN, NBOQ and GEM/SP_TAG continue to come from the PON bearer
+mapping. Reset the saved ETS state when the ETS qdisc or HTB leaf is removed.
+
+Also reject ETS configuration unless its parent is the currently allocated
+HTB leaf. This prevents an ETS qdisc attached to an unrelated class from
+reprogramming another QDMA QoS channel. Expose the active map in the existing
+read-only HTB debugfs diagnostics.
+
+This patch does not add PPE FOE shaper binding. Hardware flowtable traffic
+must not be considered per-class shaped until that separate path is proven.
+
+---
+--- a/drivers/net/ethernet/airoha/airoha_eth.c
++++ b/drivers/net/ethernet/airoha/airoha_eth.c
+@@ -5,6 +5,9 @@
+  */
+ #include <linux/airoha-eth.h>
+ #include <linux/of.h>
++#include <linux/if_vlan.h>
++#include <linux/ip.h>
++#include <linux/ipv6.h>
+ #include <linux/of_net.h>
+ #include <linux/of_reserved_mem.h>
+ #include <linux/pcs/pcs.h>
+@@ -13,9 +16,11 @@
+ #include <linux/slab.h>
+ #include <linux/tcp.h>
+ #include <linux/u64_stats_sync.h>
++#include <net/dsfield.h>
+ #include <net/dst_metadata.h>
+ #include <net/ip6_checksum.h>
+ #include <net/page_pool/helpers.h>
++#include <net/route.h>
+ #include <net/pkt_cls.h>
+ #include <net/tcp.h>
+ #include <uapi/linux/ppp_defs.h>
+@@ -2887,33 +2892,115 @@
+ 	return 0;
+ }
+ 
++/* Return the HTB meter/channel selected by the full classid in skb->priority. */
++static int airoha_qdma_get_htb_channel(struct airoha_gdm_dev *dev,
++				       const struct sk_buff *skb)
++{
++	u16 minor_classid = (u16)READ_ONCE(skb->priority);
++	int channel;
++
++	if (!minor_classid || !test_bit(AIROHA_DEV_F_TX_QOS, &dev->flags))
++		return -1;
++
++	for (channel = 0; channel < AIROHA_NUM_QOS_CHANNELS; channel++) {
++		if (!test_bit(channel, dev->qos_sq_bmap))
++			continue;
++		/* HTB stores the minor ID; skb->priority carries major:minor. */
++		if (READ_ONCE(dev->htb_diag[channel].classid) == minor_classid)
++			return channel;
++	}
++
++	return -1;
++}
++
++/*
++ * HTB classid and ETS band are independent metadata.  The HTB classid
++ * selects the TRTCM channel; VLAN PCP or the IPv4/IPv6 DS-field selects
++ * one of the eight ETS queues.  For non-IP, untagged packets retain the
++ * low three bits of the class minor as a deterministic fallback.
++ */
++static u8 airoha_qdma_get_ets_queue(struct airoha_gdm_dev *dev,
++				   const struct sk_buff *skb, int channel)
++{
++	struct vlan_ethhdr vlan_buf;
++	const struct vlan_ethhdr *vlan;
++	struct iphdr iph_buf, *iph;
++	struct ipv6hdr ipv6h_buf, *ipv6h;
++	u64 priomap;
++	const u8 *version;
++	u8 version_buf, priority;
++	int offset;
++
++	if (skb_vlan_tag_present(skb)) {
++		priority = skb_vlan_tag_get_prio(skb);
++		goto map_priority;
++	}
++
++	vlan = skb_header_pointer(skb, 0, sizeof(vlan_buf), &vlan_buf);
++	if (vlan && eth_type_vlan(vlan->h_vlan_proto)) {
++		priority = (ntohs(vlan->h_vlan_TCI) & VLAN_PRIO_MASK) >>
++			   VLAN_PRIO_SHIFT;
++		goto map_priority;
++	}
++
++	offset = skb_network_offset(skb);
++	if (offset >= 0 && offset < skb_headlen(skb)) {
++		version = skb_header_pointer(skb, offset, sizeof(version_buf),
++					     &version_buf);
++		if (version) {
++			switch (*version >> 4) {
++			case 4:
++				iph = skb_header_pointer(skb, offset, sizeof(iph_buf),
++							 &iph_buf);
++				if (iph) {
++					priority = rt_tos2priority(
++						ipv4_get_dsfield(iph));
++					goto map_priority;
++				}
++				break;
++			case 6:
++				ipv6h = skb_header_pointer(skb, offset,
++							   sizeof(ipv6h_buf),
++							   &ipv6h_buf);
++				if (ipv6h) {
++					priority = rt_tos2priority(
++						ipv6_get_dsfield(ipv6h));
++					goto map_priority;
++				}
++				break;
++			default:
++				break;
++			}
++		}
++	}
++
++	priority = (u16)READ_ONCE(skb->priority) & 0xf;
++
++map_priority:
++	if (!READ_ONCE(dev->htb_diag[channel].ets_active))
++		return priority % AIROHA_NUM_QOS_QUEUES;
++
++	/* The 16-entry Linux ETS priority map is packed as 3 bits per entry. */
++	priomap = READ_ONCE(dev->htb_diag[channel].ets_priomap);
++	return (priomap >> ((priority & 0xf) * 3)) & 0x7;
++}
++
+ static u16 airoha_dev_select_queue(struct net_device *netdev,
+ 				   struct sk_buff *skb,
+ 				   struct net_device *sb_dev)
+ {
+ 	struct airoha_gdm_dev *dev = netdev_priv(netdev);
+ 	struct airoha_gdm_port *port = dev->port;
+-	u16 minor_classid = (u16)READ_ONCE(skb->priority);
+ 	int queue, channel;
+ 
+-	/* In HTB offload mode, clsact egress classifiers put the selected
+-	 * HTB classid in skb->priority. Resolve that classid to the virtual
+-	 * QDMA queue allocated for the matching HTB leaf. The HTB qdisc itself
+-	 * is not in the packet data path when offloaded.
++	/* One virtual TX queue owns the HTB meter; ETS chooses the sub-queue
++	 * independently in the descriptor from VLAN PCP or the IP DS field.
+ 	 */
+-	if (minor_classid && test_bit(AIROHA_DEV_F_TX_QOS, &dev->flags)) {
+-		for (channel = 0; channel < AIROHA_NUM_QOS_CHANNELS; channel++) {
+-			if (!test_bit(channel, dev->qos_sq_bmap))
+-				continue;
+-			/* HTB stores the minor ID; skb->priority carries major:minor. */
+-			if (READ_ONCE(dev->htb_diag[channel].classid) != minor_classid)
+-				continue;
+-
+-			queue = AIROHA_NUM_TX_RING + channel;
+-			if (queue < READ_ONCE(netdev->real_num_tx_queues))
+-				return queue;
+-			break;
+-		}
++	channel = airoha_qdma_get_htb_channel(dev, skb);
++	if (channel >= 0) {
++		queue = AIROHA_NUM_TX_RING + channel;
++		if (queue < READ_ONCE(netdev->real_num_tx_queues))
++			return queue;
+ 	}
+ 
+ 	/* Unclassified traffic keeps the original GDM/DSA priority mapping. */
+@@ -3087,15 +3174,17 @@
+ 
+ /* Map an allocated HTB virtual queue to its independent QDMA meter ID. */
+ static u8 airoha_qdma_get_tx_meter(struct airoha_gdm_dev *dev,
++				   const struct sk_buff *skb,
+ 				   u16 queue_mapping, bool pon_ctrl)
+ {
+-	u16 channel;
++	int channel;
+ 
+ 	if (pon_ctrl || queue_mapping < AIROHA_NUM_TX_RING)
+ 		return 0x7f;
+ 
+-	channel = queue_mapping - AIROHA_NUM_TX_RING;
+-	if (channel >= AIROHA_NUM_QOS_CHANNELS ||
++	channel = airoha_qdma_get_htb_channel(dev, skb);
++	if (channel < 0 ||
++	    queue_mapping != AIROHA_NUM_TX_RING + channel ||
+ 	    !test_bit(channel, dev->qos_sq_bmap))
+ 		return 0x7f;
+ 
+@@ -3118,14 +3207,20 @@
+ 	struct airoha_queue *q;
+ 	LIST_HEAD(tx_list);
+ 	dma_addr_t addr;
+-	int i = 0, qid;
++	int i = 0, qid, htb_channel;
+ 	u16 index, queue_mapping;
+-	u8 fport, nboq, meter;
++	u8 fport, nboq, meter, ets_queue;
+ 
+ 	rcu_read_lock();
+ 	qdma = rcu_dereference(dev->qdma);
+ 	queue_mapping = skb_get_queue_mapping(skb);
+-	meter = airoha_qdma_get_tx_meter(dev, queue_mapping, !!ctrl);
++	htb_channel = airoha_qdma_get_htb_channel(dev, skb);
++	if (htb_channel >= 0 &&
++	    queue_mapping != AIROHA_NUM_TX_RING + htb_channel)
++		htb_channel = -1;
++	meter = airoha_qdma_get_tx_meter(dev, skb, queue_mapping, !!ctrl);
++	ets_queue = htb_channel >= 0 ?
++		airoha_qdma_get_ets_queue(dev, skb, htb_channel) : 0;
+ 	qid = airoha_qdma_get_txq(qdma, queue_mapping);
+ 
+ 	/* Reserve ring space before changing skb headers: BUSY must leave
+@@ -3190,6 +3285,7 @@
+ 		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
+ 				  channel) |
+ 		       FIELD_PREP(QDMA_ETH_TXMSG_QUEUE_MASK,
++				  htb_channel >= 0 ? ets_queue :
+ 				  qid % AIROHA_NUM_QOS_QUEUES);
+ 		/* XG-PON carries GEM Port-ID in SP_TAG; EPON selects an LLID channel. */
+ 		if (!(pon_tag & AIROHA_PON_QDMA_EPON))
+@@ -3205,8 +3301,10 @@
+ 			goto error_unlock;
+ 		msg0 = FIELD_PREP(QDMA_ETH_TXMSG_CHAN_MASK,
++				  htb_channel >= 0 ? htb_channel :
+ 				  qid / AIROHA_NUM_QOS_QUEUES) |
+ 		       FIELD_PREP(QDMA_ETH_TXMSG_QUEUE_MASK,
++				  htb_channel >= 0 ? ets_queue :
+ 				  qid % AIROHA_NUM_QOS_QUEUES) |
+ 		       FIELD_PREP(QDMA_ETH_TXMSG_SP_TAG_MASK, tag);
+ 		nboq = dev->nbq;
+@@ -3535,10 +3633,19 @@
+ 
+ static int airoha_qdma_set_tx_prio_sched(struct net_device *dev, int channel)
+ {
++	struct airoha_gdm_dev *gdm = netdev_priv(dev);
+ 	static const u16 w[AIROHA_NUM_QOS_QUEUES] = {};
++	int err;
+ 
+-	return airoha_qdma_set_chan_tx_sched(dev, channel, TC_SCH_SP, w,
+-					     ARRAY_SIZE(w));
++	err = airoha_qdma_set_chan_tx_sched(dev, channel, TC_SCH_SP, w,
++					   ARRAY_SIZE(w));
++	if (!err) {
++		WRITE_ONCE(gdm->htb_diag[channel].ets_priomap, 0);
++		WRITE_ONCE(gdm->htb_diag[channel].ets_bands, 0);
++		WRITE_ONCE(gdm->htb_diag[channel].ets_active, false);
++	}
++
++	return err;
+ }
+ 
+ static int airoha_qdma_set_tx_ets_sched(struct net_device *dev, int channel,
+@@ -3547,11 +3654,19 @@
+ 	struct tc_ets_qopt_offload_replace_params *p = &opt->replace_params;
+ 	enum tx_sched_mode mode = TC_SCH_SP;
+ 	u16 w[AIROHA_NUM_QOS_QUEUES] = {};
+-	int i, nstrict = 0;
++	struct airoha_gdm_dev *gdm = netdev_priv(dev);
++	u64 priomap = 0;
++	int i, nstrict = 0, err;
+ 
+-	if (p->bands > AIROHA_NUM_QOS_QUEUES)
++	if (!p->bands || p->bands > AIROHA_NUM_QOS_QUEUES)
+ 		return -EINVAL;
+ 
++	for (i = 0; i <= TC_PRIO_MAX; i++) {
++		if (p->priomap[i] >= p->bands)
++			return -EINVAL;
++		priomap |= (u64)p->priomap[i] << (i * 3);
++	}
++
+ 	for (i = 0; i < p->bands; i++) {
+ 		if (!p->quanta[i])
+ 			nstrict++;
+@@ -3582,8 +3697,16 @@
+ 	else if (nstrict < AIROHA_NUM_QOS_QUEUES - 1)
+ 		mode = nstrict + 1;
+ 
+-	return airoha_qdma_set_chan_tx_sched(dev, channel, mode, w,
+-					     ARRAY_SIZE(w));
++	err = airoha_qdma_set_chan_tx_sched(dev, channel, mode, w,
++					    ARRAY_SIZE(w));
++	if (err)
++		return err;
++
++	WRITE_ONCE(gdm->htb_diag[channel].ets_priomap, priomap);
++	WRITE_ONCE(gdm->htb_diag[channel].ets_bands, p->bands);
++	WRITE_ONCE(gdm->htb_diag[channel].ets_active, true);
++
++	return 0;
+ }
+ 
+ static int airoha_qdma_get_tx_ets_stats(struct net_device *netdev, int channel,
+@@ -3613,12 +3736,21 @@
+ static int airoha_tc_setup_qdisc_ets(struct net_device *dev,
+ 				     struct tc_ets_qopt_offload *opt)
+ {
++	struct airoha_gdm_dev *gdm = netdev_priv(dev);
++	u16 parent_minor;
+ 	int channel;
+ 
+ 	if (opt->parent == TC_H_ROOT)
+ 		return -EINVAL;
+ 
+-	channel = TC_H_MIN(opt->parent) % AIROHA_NUM_QOS_CHANNELS;
++	parent_minor = TC_H_MIN(opt->parent);
++	channel = parent_minor % AIROHA_NUM_QOS_CHANNELS;
++	if (!test_bit(channel, gdm->qos_sq_bmap) ||
++	    READ_ONCE(gdm->htb_diag[channel].classid) != parent_minor) {
++		NL_SET_ERR_MSG_MOD(opt->extack,
++				   "ETS parent is not an allocated HTB offload class");
++		return -EINVAL;
++	}
+ 
+ 	switch (opt->command) {
+ 	case TC_ETS_REPLACE:
+@@ -4174,6 +4306,9 @@
+ 	dev->htb_diag[queue].last_error =
+ 		airoha_qdma_set_tx_rate_limit(netdev, queue, 0, 0, 0);
+ 	dev->htb_diag[queue].active = false;
++	WRITE_ONCE(dev->htb_diag[queue].ets_priomap, 0);
++	WRITE_ONCE(dev->htb_diag[queue].ets_bands, 0);
++	WRITE_ONCE(dev->htb_diag[queue].ets_active, false);
+ 	dev->htb_diag[queue].rate = 0;
+ 	dev->htb_diag[queue].ceil = 0;
+ 	dev->htb_diag[queue].quantum = 0;
+@@ -4442,6 +4577,10 @@
+ 		seq_printf(seq, "  ceil_bytes_per_sec: %llu\n",
+ 			   (unsigned long long)diag->ceil);
+ 		seq_printf(seq, "  quantum: %u\n", diag->quantum);
++		seq_printf(seq, "  ets_active: %u\n", READ_ONCE(diag->ets_active));
++		seq_printf(seq, "  ets_bands: %u\n", READ_ONCE(diag->ets_bands));
++		seq_printf(seq, "  ets_priomap_raw: 0x%016llx\n",
++			   (unsigned long long)READ_ONCE(diag->ets_priomap));
+ 		seq_printf(seq, "  virtual_qid: %u\n", AIROHA_NUM_TX_RING + channel);
+ 		seq_printf(seq, "  physical_tx_ring: %u\n", channel);
+ 		seq_printf(seq, "  meter_group: %u\n", QDMA_METER_GROUP(channel));
+--- a/drivers/net/ethernet/airoha/airoha_eth.h
++++ b/drivers/net/ethernet/airoha/airoha_eth.h
+@@ -706,6 +706,9 @@
+ 	u64 ceil;
+ 	u32 quantum;
+ 	int last_error;
++	u64 ets_priomap;
++	u8 ets_bands;
++	bool ets_active;
+ 	bool active;
+ };
